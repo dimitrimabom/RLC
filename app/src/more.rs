@@ -1,5 +1,5 @@
 //! Les boîtes : flux réseau, conversion, premier lancement.
-use crate::{ask, convert::{self, End, FORMATS}, hwnd, library::List, natural, net, App, Ask, Entry, AUDIO};
+use crate::{ask, convert::{self, End, FORMATS}, library::List, natural, net, App, Ask, Entry, AUDIO};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,28 +13,6 @@ pub struct More {
     turn: Arc<AtomicU64>, found: Arc<Mutex<Option<(u64, Found)>>>, name: RefCell<String>,
 }
 fn short(p: &Path) -> String { p.file_name().unwrap_or_default().to_string_lossy().into_owned() }
-fn videos() -> String {
-    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG}};
-    unsafe { SHGetKnownFolderPath(&FOLDERID_Videos, KNOWN_FOLDER_FLAG(0), None).map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default() }
-}
-/// Demande où enregistrer ; Windows prévient s'il faut remplacer un fichier.
-fn save_as(app: &App, at: &Path, ext: &str) -> Option<PathBuf> {
-    use windows::{core::{HSTRING, PCWSTR}, Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}}};
-    let run = || unsafe {
-        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
-        let (name, spec, e) = (HSTRING::from(ext.to_uppercase()), HSTRING::from(format!("*.{ext}")), HSTRING::from(ext));
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }])?;
-        d.SetDefaultExtension(&e)?;
-        d.SetFileName(&HSTRING::from(short(at)))?;
-        if let Some(dir) = at.parent() { if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir.as_os_str()), None) { d.SetFolder(&i)? } }
-        d.Show(hwnd(&app.ui()).map(|h| HWND(h as _)))?;
-        let n = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let s = n.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(n.0 as _));
-        windows::core::Result::Ok(PathBuf::from(s))
-    };
-    run().ok()
-}
 
 impl App {
     /// Une boîte est ouverte devant tout le reste.
@@ -109,7 +87,7 @@ impl App {
         let line = |id: String, text: String, on: bool| Entry { id: id.into(), text: text.into(), checked: on, ..Default::default() };
         match what {
             "source" => if let Some(p) = ask(&self.ui(), Ask::One).pop() { self.convert_box(Some(p)) },
-            "target" => { let at = m.out.borrow().clone(); if let Some(p) = save_as(self, &at, FORMATS[m.kind.get()].id) { *m.out.borrow_mut() = p; m.picked.set(true); self.show_convert() } }
+            "target" => { let at = m.out.borrow().clone(); if let Some(p) = crate::sys::save_as(&self.ui(), &at, FORMATS[m.kind.get()].id) { *m.out.borrow_mut() = p; m.picked.set(true); self.show_convert() } }
             "format" => self.pop(FORMATS.iter().enumerate().filter(|(_, f)| !audio || !f.image).map(|(i, f)| line(format!("cf:{i}"), self.format_name(f), i == m.kind.get())).collect(), x, y, 440.0, 40.0),
             _ => self.pop([0, 1080, 720, 480].iter().map(|h| line(format!("cs:{h}"), if *h == 0 { self.l("Celle de l'original", "Same as the original").into() } else { format!("{h}p") }, m.tall.get() == *h)).collect(), x, y, 440.0, 40.0),
         }
@@ -151,7 +129,7 @@ impl App {
     pub fn hello(self: &Rc<Self>) {
         self.make_room();
         let ui = self.ui();
-        ui.set_hello_folder(if self.shelf.lib.read().folders.is_empty() { videos() } else { String::new() }.into());
+        ui.set_hello_folder(if self.shelf.lib.read().folders.is_empty() { crate::sys::videos() } else { String::new() }.into());
         ui.set_hello_bad("".into());
         ui.set_hello_step(0);
         ui.set_hello_open(true);
@@ -162,6 +140,7 @@ impl App {
         let ui = self.ui();
         let f = ui.get_hello_folder().trim().trim_matches('"').to_string();
         let step = ui.get_hello_step();
+        if step == 0 && f.is_empty() && self.shelf.lib.read().folders.is_empty() { return ui.set_hello_bad(self.l("Choisis un dossier pour continuer", "Choose a folder to continue").into()) }
         if step == 0 && !f.is_empty() && !Path::new(&f).is_dir() { return ui.set_hello_bad(self.l("Ce dossier n'existe pas", "This folder does not exist").into()) }
         ui.set_hello_bad("".into());
         ui.invoke_refocus();

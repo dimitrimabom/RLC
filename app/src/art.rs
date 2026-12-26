@@ -1,4 +1,4 @@
-//! Dessins calculés : ondes de l'interface et couverture propre à chaque fichier.
+//! Dessins calculés : la couverture propre à chaque fichier.
 use std::f32::consts::TAU;
 use std::fmt::Write;
 
@@ -10,12 +10,6 @@ fn line(pts: impl Iterator<Item = (f32, f32)>) -> String {
     for (i, (x, y)) in pts.enumerate() { let _ = write!(s, "{}{x:.1} {y:.2}", if i == 0 { "M" } else { "L" }); }
     s
 }
-/// Sinusoïde de largeur `w` autour de `mid` ; l'amplitude dépend de x.
-pub fn wave(w: f32, mid: f32, period: f32, amp: impl Fn(f32) -> f32) -> String {
-    let n = (w / 1.5) as usize;
-    line((0..=n).map(|i| { let x = w * i as f32 / n as f32; (x, mid + amp(x) * (TAU * x / period).sin()) }))
-}
-
 struct Rng(u64);
 impl Rng {
     /// Graine tirée du nom : le même fichier garde toujours sa couverture.
@@ -27,7 +21,10 @@ impl Rng {
 /// Fond propre à un nom.
 pub fn ground(name: &str) -> u32 { GROUNDS[(Rng::new(name).next() % 6) as usize] }
 /// Couverture d'un fichier sans image : ruban d'ondes (vidéo) ou onde en cercle (audio). Renvoie le SVG et la couleur du fond.
-pub fn cover(name: &str, audio: bool) -> (String, u32) {
+pub fn cover(name: &str, audio: bool) -> (String, u32) { if audio { ring(name, 0.0, true) } else { draw(name, false, 0.0, false) } }
+/// Onde en cercle ; `e`, de 0 à 1, l'ouvre avec le son. Le point du milieu est dessiné à part dans le halo.
+pub fn ring(name: &str, e: f32, dot: bool) -> (String, u32) { draw(name, true, e, dot) }
+fn draw(name: &str, audio: bool, e: f32, dot: bool) -> (String, u32) {
     let mut r = Rng::new(name);
     let tone = (r.next() % 6) as usize;
     let (w, h) = if audio { (200.0, 200.0) } else { (316.0f32, 178.0f32) };
@@ -41,14 +38,14 @@ pub fn cover(name: &str, audio: bool) -> (String, u32) {
         let u = 2.0 * i as f32 / (n - 1) as f32 - 1.0;
         let v = 1.0 - u.abs();
         let d = if audio {
-            line((0..=180).map(|j| { let q = TAU * j as f32 / 180.0; let l = 52.0 + u * 17.0 + 13.0 * (k * q + p + u * tw).sin() * (1.0 - 0.3 * u.abs()); (100.0 + l * q.cos(), 100.0 + l * q.sin()) })) + "Z"
+            line((0..=180).map(|j| { let q = TAU * j as f32 / 180.0; let l = 52.0 + u * 17.0 * (1.0 + 0.35 * e) + 13.0 * (1.0 + 0.8 * e) * (k * q + p + u * tw).sin() * (1.0 - 0.3 * u.abs()); (100.0 + l * q.cos(), 100.0 + l * q.sin()) })) + "Z"
         } else {
             line((-2..73).map(|j| { let x = w * j as f32 / 70.0; (x, h / 2.0 + (-((x - c) / (w * 0.55)).powi(2)).exp() * a * (TAU * f * x / w + p + u * tw).sin() * (1.0 - 0.4 * u.abs()) + u * h * 0.1) }))
         };
         let _ = write!(s, r#"<path d="{d}" stroke-width="{:.2}" stroke-opacity="{:.2}"/>"#, 0.7 + 0.65 * v, 0.25 + 0.65 * v);
     }
     s += "</g>";
-    if audio { s += r##"<circle cx="100" cy="100" r="9" fill="#fff"/>"## }
+    if dot { s += r##"<circle cx="100" cy="100" r="9" fill="#fff"/>"## }
     (s + "</svg>", GROUNDS[tone])
 }
 

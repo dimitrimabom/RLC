@@ -1,6 +1,5 @@
 //! Adresses réseau : les reconnaître, les nommer, et lire les listes .m3u qu'elles désignent.
-use windows::core::{w, HSTRING};
-use windows::Win32::Networking::WinInet::*;
+pub use crate::sys::{browse, fetch};
 
 pub fn url(p: &str) -> bool { p.split_once("://").is_some_and(|(s, r)| s.len() > 1 && !r.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))) }
 /// Une ligne tapée : une adresse complète, ou « www.site.com/film.mp4 » à laquelle il manque le début.
@@ -24,32 +23,6 @@ pub fn name(p: &str) -> String { let r = path(p).split("://").nth(1).unwrap_or(p
 /// Extension du fichier visé, sans les paramètres de l'adresse.
 pub fn ends(p: &str, l: &[&str]) -> bool { let n = path(p).to_lowercase(); l.iter().any(|e| n.ends_with(&format!(".{e}"))) }
 
-/// Contenu d'une adresse http(s), refusé au-delà de `limit` octets.
-fn fetch(p: &str, limit: usize) -> Option<Vec<u8>> {
-    let low = p.to_lowercase();
-    if !low.starts_with("http://") && !low.starts_with("https://") { return None }
-    unsafe {
-        let net = InternetOpenW(w!("RLC"), INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0);
-        if net.is_null() { return None }
-        let wait = 10_000u32;
-        for o in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] { let _ = InternetSetOptionW(Some(net), o, Some(&wait as *const u32 as _), 4); }
-        let f = InternetOpenUrlW(net, &HSTRING::from(p), None, INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD, None);
-        let mut out = vec![];
-        // une adresse absente répond quand même : par une page d'erreur
-        let (mut code, mut n) = (0u32, 4u32);
-        let mut ok = !f.is_null() && HttpQueryInfoW(f, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut code as *mut u32 as _), &mut n, None).is_ok() && code == 200;
-        let mut b = [0u8; 16384];
-        while ok {
-            let mut n = 0;
-            ok = InternetReadFile(f, b.as_mut_ptr() as _, b.len() as u32, &mut n).is_ok() && out.len() + n as usize <= limit;
-            if n == 0 { break }
-            out.extend_from_slice(&b[..n as usize]);
-        }
-        if !f.is_null() { let _ = InternetCloseHandle(f); }
-        let _ = InternetCloseHandle(net);
-        ok.then_some(out)
-    }
-}
 fn join(from: &str, p: &str) -> String {
     let Some((s, r)) = path(from).split_once("://") else { return p.into() };
     if let Some(p) = p.strip_prefix("//") { return format!("{s}://{p}") }
@@ -89,8 +62,6 @@ fn newer(json: &[u8], now: &str) -> Option<Option<(String, String)>> {
         .filter_map(|r| { let u = r["html_url"].as_str().filter(|u| u.starts_with("https://github.com/"))?; Some((parts(r["tag_name"].as_str()?), u.to_string())) })
         .max().filter(|r| r.0 > parts(now)).map(|(v, u)| (v.iter().map(u32::to_string).collect::<Vec<_>>().join("."), u)))
 }
-/// Ouvre une page dans le navigateur.
-pub fn browse(u: &str) { unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(u), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL); } }
 impl crate::App {
     /// Demande à GitHub ; `loud` : quelqu'un attend la réponse.
     pub fn look(&self, loud: bool) {

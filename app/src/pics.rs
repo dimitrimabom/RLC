@@ -17,7 +17,7 @@ impl Pics {
         let desk = Arc::new(Desk::default());
         for _ in 0..2 {
             let (d, tell) = (desk.clone(), tell.clone());
-            std::thread::spawn(move || loop {
+            let _ = std::thread::Builder::new().name("images".into()).spawn(move || loop {
                 let p = { let mut l = d.todo.lock().unwrap(); loop { if let Some(p) = l.pop() { break p } l = d.wake.wait(l).unwrap() } };
                 let px = std::panic::catch_unwind(|| paint(&p)).ok().flatten().unwrap_or_else(|| Pixels::new(1, 1));
                 d.done.lock().unwrap().push((p, px));

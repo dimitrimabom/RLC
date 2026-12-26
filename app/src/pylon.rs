@@ -40,7 +40,7 @@ impl Db {
         out
     }
 }
-pub fn dir() -> PathBuf { std::env::var_os("PYLON_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Pylon")) }
+pub fn dir() -> PathBuf { std::env::var_os("PYLON_DATA").map(PathBuf::from).unwrap_or_else(|| crate::sys::data("Pylon")) }
 pub fn there() -> bool { dir().join("library.db").is_file() || dir().join("settings.json").is_file() }
 
 /// Reprend dossiers, progression, playlists, épingles, signets et réglages. Renvoie (dossiers, fichiers, playlists, signets).

@@ -15,4 +15,4 @@ body:
   - type: input
     id: os
     attributes:
-      label: Windows version
+      label: Windows version, or Linux distribution and desktop

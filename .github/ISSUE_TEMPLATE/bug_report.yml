@@ -4,7 +4,7 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for testing RLC! RLC is still an alpha, so bugs are expected and very useful to us.
+      value: Thanks for testing RLC! Every report helps. If RLC closed by itself, attach the report from Settings, General, Last crash.
   - type: textarea
     id: what
     attributes:
@@ -21,14 +21,14 @@ body:
     id: version
     attributes:
       label: RLC version
-      placeholder: "0.4.0"
+      placeholder: "0.5.0"
     validations:
       required: true
   - type: input
     id: os
     attributes:
-      label: Windows version
-      placeholder: "Windows 11 23H2"
+      label: Windows version, or Linux distribution and desktop
+      placeholder: "Windows 11 23H2, or Ubuntu 24.04 with GNOME"
   - type: input
     id: media
     attributes:

@@ -420,7 +420,7 @@ impl App {
             "play" => self.open_all(&p, false),
             "shuffle" => self.open_all(&p, true),
             "queue" => self.enqueue(paths()),
-            "reveal" => { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("explorer.exe").raw_arg(if k == "file" { format!("/select,\"{v}\"") } else { format!("\"{v}\"") }).spawn(); }
+            "reveal" => crate::sys::reveal(v, k == "file"),
             "source" => if let Some(to) = self.source_of(v) { self.goto(&to) },
             "rescan" => lib.scan(self.vlc()),
             "no" => {}
