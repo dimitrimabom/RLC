@@ -8,7 +8,7 @@
 <meta property="og:title" content="RLC, a media player for Windows and Linux">
 <meta property="og:description" content="Free and open source. Design based on VLC Redesign by Juxtopposed.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://dimitrimabom.github.io/RLC/img/player.webp">
+<meta property="og:image" content="https://dimitrimabom.github.io/RLC/img/app-en.webp">
 <meta name="theme-color" content="#0e0e0e">
 <link rel="icon" href="mark.svg">
 <link rel="preload" href="ChakraPetch_700Bold.ttf" as="font" type="font/ttf" crossorigin>
@@ -23,7 +23,7 @@ body{margin:0;background:var(--stage);color:var(--text);font:17px/1.6 Chakra,sys
 html[lang=fr] body [lang=en],html[lang=en] body [lang=fr]{display:none}
 .wrap{width:min(1240px,100% - 40px);margin-inline:auto}
 h1,h2,h3{color:var(--strong);line-height:1.08;margin:0;text-wrap:balance}
-h1{font-size:clamp(38px,5.6vw,72px);letter-spacing:-.015em}
+h1{font-size:clamp(36px,4.6vw,58px);letter-spacing:-.015em}
 h2{font-size:clamp(30px,3.8vw,48px);letter-spacing:-.01em}
 h3{font-size:21px;line-height:1.25}
 p{margin:0;max-width:62ch;text-wrap:pretty}
@@ -47,29 +47,52 @@ nav a:hover{color:var(--strong)}
 .get:hover{filter:brightness(1.1)}
 .acts{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:22px}
 
-/* le lecteur */
-.player{background:var(--bar);border-block:1px solid #4a4a4a;margin:0;display:flex;flex-direction:column}
-.top,.ctl{display:flex;align-items:center;gap:6px;padding:0 10px;user-select:none}
-.top{height:44px}
-.top img{width:26px;height:26px}
-.top span{flex:1;text-align:center;font-size:15px}
-.i{width:44px;height:44px;display:grid;place-items:center;color:var(--ico);flex:none}
-.i:hover{color:var(--strong)}
-.i svg{width:25px;height:25px}
-.screen{position:relative;background:#000;height:min(56.25vw,100svh - 104px);overflow:hidden;cursor:pointer;flex:none}
-.screen video{width:100%;height:100%;object-fit:cover}
-.ctl{height:58px;gap:10px}
-#play{width:62px;height:34px;border-radius:6px;background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none;position:relative}
-#play::after{content:"";position:absolute;inset:-6px 0}
-#play svg{width:25px;height:25px}
-.time{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;flex:none}
-#seek{position:relative;flex:1;height:32px;border-radius:5px;background:var(--track);cursor:pointer;touch-action:none}
-#fill{position:absolute;inset:2px auto 2px 2px;width:0;background:color-mix(in srgb,var(--accent) 32%,#000);border-bottom:3px solid var(--accent);border-radius:4px 0 0 4px}
-#knob{position:absolute;top:3px;bottom:3px;left:0;width:9px;margin-left:-3px;border-radius:3px;background:#fff}
-#peek{position:absolute;bottom:42px;width:190px;transform:translateX(-50%);background:var(--bar);border:1px solid #4a4a4a;padding:4px;border-radius:6px;text-align:center;font-size:14px;font-weight:700;visibility:hidden;pointer-events:none;z-index:2}
+/* le lecteur : la fenêtre de RLC, 1920 de large dans ses propres unités (--u) */
+.player{width:min(1240px,100% - 40px);margin:0 auto;aspect-ratio:16/9;container-type:inline-size;border:1px solid #4a4a4a;background:var(--bar)}
+.app{--u:calc(100cqw/1920);height:100%;display:flex;flex-direction:column;font-size:calc(14*var(--u));line-height:1.2;color:#a9a9a9;user-select:none}
+.app svg{display:block;width:calc(24*var(--u));height:calc(24*var(--u));flex:none}
+.b{width:calc(36*var(--u));height:calc(36*var(--u));display:grid;place-items:center;color:#8f8f8f;flex:none}
+button.b:hover{color:#d0d0d0}.b.s svg{width:calc(20*var(--u));height:calc(20*var(--u))}.b.off,.b:disabled{opacity:.35;cursor:default}
+.shown .b.lit,.b.lit:hover{color:var(--accent)}
+.top{position:relative;height:calc(41*var(--u));flex:none;display:flex;align-items:center}
+.app .mk{width:calc(22*var(--u));height:calc(22*var(--u));margin:0 calc(9*var(--u)) 0 calc(14*var(--u))}
+.dir{display:flex;align-items:center;gap:calc(6*var(--u));margin-left:calc(3*var(--u))}
+.dir svg{color:#8f8f8f}
+.name{position:absolute;left:25%;right:25%;text-align:center;pointer-events:none}
+.win{margin-left:auto;margin-right:calc(2*var(--u));display:flex}
+.mid{flex:1;min-height:0;display:flex;background:var(--stage)}
+.left{width:calc(427*var(--u));flex:none;display:none}
+.shown .left{display:flex}
+.rail{width:calc(50*var(--u));background:var(--bar);flex:none;color:#8f8f8f}
+.rail span{display:grid;place-items:center;width:calc(40*var(--u));height:calc(40*var(--u));margin:calc(3*var(--u)) calc(5*var(--u)) calc(6*var(--u));border-radius:calc(4*var(--u))}
+.rail .on{background:#232323}
+.pane{flex:1;padding:calc(14*var(--u)) calc(14*var(--u)) 0}
+.path,.count{display:flex;align-items:center;gap:0;height:calc(36*var(--u));white-space:nowrap}
+.path{font-size:calc(16*var(--u))}.path b{color:#fff;font-weight:400}.path em,.count em{flex:1}
+.path .off{margin-right:calc(4*var(--u))}
+.path i{border-left:calc(6*var(--u)) solid #666;border-block:calc(4*var(--u)) solid transparent;margin-inline:calc(8*var(--u)) calc(8*var(--u))}
+.count{margin-top:calc(8*var(--u));padding-left:calc(6*var(--u));color:#848484}
+.rows{margin:calc(10*var(--u)) calc(6*var(--u)) 0;border-top:1px solid #2c2c2c;padding-top:calc(14*var(--u))}
+.row{display:flex;align-items:center;gap:calc(12*var(--u));width:100%;height:calc(42*var(--u));color:#a9a9a9;text-align:left}
+.app .row svg,.row img{width:calc(32*var(--u));height:calc(32*var(--u));border-radius:calc(3*var(--u));color:#8f8f8f}
+button.row:hover{color:#fff}.row[aria-current=true],button.row[aria-current=true]:hover{color:var(--accent)}
+.screen{position:relative;flex:1;background:#000;overflow:hidden;cursor:pointer}
+.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.ctl{height:calc(54*var(--u));flex:none;display:flex;align-items:center;padding-left:calc(17*var(--u))}
+#play{width:calc(54*var(--u));height:calc(28*var(--u));margin-inline:calc(5*var(--u));border-radius:calc(6*var(--u));background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none}
+#play:hover{filter:brightness(1.1)}
+.time{font-weight:700;width:calc(86*var(--u));text-align:center;flex:none;margin-left:calc(13*var(--u))}
+#dur{margin-left:calc(4*var(--u))}
+#seek{position:relative;flex:1;height:calc(28*var(--u));margin-left:calc(3*var(--u));border-radius:calc(5*var(--u));background:var(--track);cursor:pointer;touch-action:none}
+#fill{position:absolute;inset:calc(2*var(--u)) auto calc(2*var(--u)) calc(1*var(--u));width:0;background:color-mix(in srgb,var(--accent) 32%,#000);border-bottom:calc(3*var(--u)) solid var(--accent);border-radius:calc(4*var(--u)) 0 0 calc(4*var(--u))}
+#knob{position:absolute;top:calc(2*var(--u));bottom:calc(2*var(--u));left:0;width:calc(8*var(--u));margin-left:calc(-3*var(--u));border-radius:calc(3*var(--u));background:#fff}
+.rest{display:flex;align-items:center;width:calc(338*var(--u));padding-left:calc(8*var(--u));margin-right:0}
+.vol{width:calc(89*var(--u));height:calc(28*var(--u));margin:0 calc(14*var(--u)) 0 calc(2*var(--u));clip-path:polygon(0 34%,100% 0,100% 100%,0 66%);background:linear-gradient(90deg,transparent 4%,#d5d5d5 4% 31%,transparent 31% 49.5%,#d5d5d5 49.5% 50.5%,transparent 50.5%) 0 50%/100% 40% no-repeat,#050505}
+.rest .b{margin-right:calc(6*var(--u))}.rest .b:first-child{margin-right:0}.rest .b:last-child{margin-left:calc(8*var(--u))}
+#peek{position:absolute;bottom:calc(100% + 10px);width:190px;transform:translateX(-50%);background:var(--bar);border:1px solid #4a4a4a;padding:4px;border-radius:6px;text-align:center;font-size:14px;font-weight:700;visibility:hidden;pointer-events:none;z-index:2}
 #peek.on{visibility:visible}
 #peek video{width:100%;aspect-ratio:16/9;margin-bottom:3px}
-.player:fullscreen .screen{height:auto;flex:1}.player:fullscreen video{object-fit:contain}
+.player:fullscreen{width:100%;aspect-ratio:auto;border:0}
 #hole{display:none;position:absolute;inset:0;place-items:center;text-align:center;padding:20px}
 #mini{display:none}
 .out #hole{display:grid}
@@ -128,7 +151,13 @@ footer p{max-width:90ch}
 }
 @media(max-width:560px){
  .list{grid-template-columns:minmax(0,1fr)}
- .ctl{gap:6px;padding-inline:8px}.ctl .jump,#dur{display:none!important}
+ .player{width:100%;aspect-ratio:auto;border-inline:0}
+ .app{--u:1.2px;height:auto}
+ .mid{height:56.25cqw;flex:none}
+ .shown .left{position:relative;width:100%}.shown .screen{display:none}
+ .deco,.rail,#dur,.path,.dir{display:none!important}
+ .count,.rows>.row{display:none}.pane{padding:0 12px;overflow:auto}.rows{margin:0;border:0;padding:0}
+ .row{height:44px;font-size:16px}.top .b,.ctl .b{width:44px;height:44px}.top{height:46px}.ctl{height:56px;padding:0 10px 0 4px}#play{width:58px;height:36px;margin-inline:2px}.time{margin-left:4px;font-size:14px;width:72px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -157,43 +186,39 @@ footer p{max-width:90ch}
 
 </div>
 
-  <figure class="player" id="player">
-    <div class="top">
-      <img src="mark.svg" alt="" id="mk"><span>Waves.mp4</span>
-      <button class="i" id="full" data-en="Full screen" data-fr="Plein écran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 6H6V9.6M14.4 6H18V9.6M18 14.4V18H14.4M9.6 18H6V14.4"/></svg></button>
+  <figure class="player" id="player"><div class="app" id="view">
+    <div class="top"><svg class="mk" viewBox="0 0 120 120" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M60 8V22M45 22H75M30 42H90M56 22L36 110M64 22L84 110M45.5 80H74.5"/></svg><button class="b lit" id="side" data-en="Show or hide the left bar" data-fr="Afficher ou cacher la barre de gauche"><svg viewBox="0 0 24 24" fill="none"><mask id="stroke0_87_1041" fill="white"><path d="M3 6C3 4.34315 4.34315 3 6 3H18C19.6569 3 21 4.34315 21 6V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V6Z"/></mask><path d="M6 21H18C19.6569 21 21 19.6569 21 18V6C21 4.34315 19.6569 3 18 3H6C4.34315 3 3 4.34315 3 6V18C3 19.6569 4.34315 21 6 21Z" stroke-width="3" stroke="currentColor" mask="url(#stroke0_87_1041)"/><rect x="6" y="6" width="7" height="12" rx="0.5" fill="currentColor"/></svg></button><span class="dir" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M11 5.5C11.6247 6.43712 12.6765 7 13.8028 7H18.4592C19.8624 7 21 8.13758 21 9.54085V17C21 18.6569 19.6569 20 18 20H6C4.34315 20 3 18.6569 3 17V6.59764C3 5.16301 4.16301 4 5.59764 4H8.19722C9.3235 4 10.3753 4.56288 11 5.5Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg>Videos</span><span class="name" id="name">Waves.mp4</span>
+      <div class="win"><span class="b deco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 12H18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><button class="b s" id="pip" data-en="Small window" data-fr="Petite fenêtre"><svg viewBox="0 0 24 24" fill="none"><path d="M6 6H18V18H6V6Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M18 13H13V18H18V13Z" fill="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></button><span class="b deco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 6H18V18H6V6Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><button class="b " id="full" data-en="Full screen" data-fr="Plein écran"><svg viewBox="0 0 24 24" fill="none"><path d="M9.6 6H6V9.6M14.4 6H18V9.6M18 14.4V18H14.4M9.6 18H6V14.4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></button><span class="b deco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 7L17 17" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M17 7L7 17" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span></div></div>
+    <div class="mid">
+      <div class="left">
+        <div class="rail" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none"><mask id="stroke0_70_828" fill="white"><path d="M3 10.6056C3 9.60249 3.5013 8.6658 4.3359 8.1094L10.3359 4.1094C11.3436 3.4376 12.6564 3.4376 13.6641 4.1094L19.6641 8.1094C20.4987 8.6658 21 9.60249 21 10.6056V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V10.6056Z"/></mask><path d="M10.3359 4.1094L4.3359 8.1094C3.5013 8.6658 3 9.60249 3 10.6056V18C3 19.6569 4.34315 21 6 21H18C19.6569 21 21 19.6569 21 18V10.6056C21 9.60249 20.4987 8.6658 19.6641 8.1094L13.6641 4.1094C12.6564 3.4376 11.3436 3.4376 10.3359 4.1094Z" stroke-width="3" stroke="currentColor" mask="url(#stroke0_70_828)"/><rect x="10" y="12" width="4" height="6" rx="1" fill="currentColor"/></svg></span><span class=on><svg viewBox="0 0 24 24" fill="none"><path d="M5.49609 2.25C3.70333 2.25 2.25 3.70333 2.25 5.49609V18C2.25 20.0711 3.92893 21.75 6 21.75H18C20.0711 21.75 21.75 20.0711 21.75 18V8.80273C21.7498 7.04781 20.3272 5.62521 18.5723 5.625H13.9619C13.0109 5.625 12.1303 5.12284 11.6455 4.30469C10.8905 3.03086 9.51884 2.25 8.03809 2.25H5.49609ZM9.63086 9.34766C9.86586 9.21467 10.1541 9.21763 10.3857 9.35645L15.3857 12.3564C15.6116 12.492 15.75 12.7366 15.75 13C15.75 13.2634 15.6116 13.508 15.3857 13.6436L10.3857 16.6436C10.1541 16.7824 9.86586 16.7853 9.63086 16.6523C9.39573 16.5192 9.25 16.2702 9.25 16V10C9.25 9.7298 9.39573 9.48079 9.63086 9.34766Z" fill="var(--accent)"/></svg></span><span><svg viewBox="0 0 24 24" fill="none"><path d="M10.8478 17C13.473 17 13.4728 14.375 13.4728 14.375C13.4728 14.375 10.0992 12.8101 9.14361 14.721C8.66031 15.6875 9.43893 17 10.8478 17Z" fill="currentColor"/><path d="M16 10H13.4728V14.375M13.4728 14.375C13.4728 14.375 13.473 17 10.8478 17C9.43893 17 8.66031 15.6875 9.14361 14.721C10.0992 12.8101 13.4728 14.375 13.4728 14.375Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M11 4.6875C11.6199 5.73355 12.7456 6.375 13.9615 6.375H18.5719C19.9129 6.375 21 7.46211 21 8.80312V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V5.4961C3 4.11754 4.11754 3 5.4961 3H8.03846C9.25438 3 10.3801 3.64145 11 4.6875Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M7.75736 7.75732C6.67157 8.84311 6 10.3431 6 12C6 13.6568 6.67157 15.1568 7.75736 16.2426" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M16.2426 16.2427C17.3284 15.1569 18 13.6569 18 12C18 10.3432 17.3284 8.84318 16.2426 7.75739" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M19.0711 4.92871C20.8807 6.73835 22 9.23835 22 11.9998C22 14.7612 20.8807 17.2612 19.0711 19.0708M4.92893 19.0708C3.11929 17.2612 2 14.7612 2 11.9998C2 9.23835 3.11929 6.73835 4.92893 4.92871" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 24 24" fill="none"><path d="M3 12H11.6478" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M3 17H11.6478" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M3 7H21" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M17.1812 19V11L21.1812 15L17.1812 19Z" fill="currentColor" stroke-linejoin="round" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 24 24" fill="none"><path d="M13.1428 5C16.9299 5 19.9999 8.13401 19.9999 12C19.9999 15.866 16.9299 19 13.1428 19C9.35569 19 6.28564 15.866 6.28564 12V10.4444M3.57143 13.1587L6.28564 10.4444L8.99993 13.1587" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M13 8V11.1429C13 11.6162 13.3838 12 13.8571 12H15.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 24 24" fill="none"><path d="M12 5V19" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M19 12L5 12" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span></div>
+        <div class="pane">
+          <div class="path" aria-hidden="true"><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M9.99997 17L4.99997 12L9.99997 7M4.99997 12H19" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="b off" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M14 17L19 12L14 7M19 12H5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span lang="en">Videos</span><span lang="fr">Vidéos</span><i></i><span>demo</span><i></i><b>Videos</b><em></em><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M18.0061 11.9951L18.006 11.9951" stroke-width="3" stroke-linecap="round" stroke="currentColor"/><path d="M12.0063 11.9951L12.0062 11.9951" stroke-width="3" stroke-linecap="round" stroke="currentColor"/><path d="M6.00659 11.9951L6.00649 11.9951" stroke-width="3" stroke-linecap="round" stroke="currentColor"/></svg></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M14.3333 5H19V9.66667M19 5L12 12M19 13.75V15.5V16.6667C19 17.9553 17.9553 19 16.6667 19H7.33333C6.04467 19 5 17.9553 5 16.6667V7.33333C5 6.04467 6.04467 5 7.33333 5H8.5H10.25" stroke-width="1.5" stroke-linecap="round" stroke="currentColor"/></svg></span></div>
+          <div class="count" aria-hidden="true"><span lang="en">6 items</span><span lang="fr">6 éléments</span><em></em><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M17.5 18L17.5 5M14 8.5L17.5 5L21 8.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M6.5 6L6.5 19M10 15.5L6.5 19L3 15.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M14.8451 14.8451C15.9948 13.6955 16.7059 12.1073 16.7059 10.3529C16.7059 6.84431 13.8616 4 10.3529 4C6.84431 4 4 6.84431 4 10.3529C4 13.8616 6.84431 16.7059 10.3529 16.7059C12.1073 16.7059 13.6955 15.9948 14.8451 14.8451ZM14.8451 14.8451L19 19" stroke-width="1.5" stroke-linecap="round" stroke="currentColor"/></svg></span></div>
+          <div class="rows"><span class="row"><svg viewBox="0 0 24 24" fill="none"><path d="M3 8V6.59764C3 5.16301 4.16301 4 5.59764 4H8.19722C9.3235 4 10.3753 4.56288 11 5.5C11.3 5.95 11.7 6.33 12.2 6.6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="var(--accent)"/><path d="M12 7H5C3.89543 7 3 7.89543 3 9V17C3 18.6569 4.34315 20 6 20H18C19.6569 20 21 18.6569 21 17V9C21 7.89543 20.1046 7 19 7H12Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg>Concerts</span><span class="row"><svg viewBox="0 0 24 24" fill="none"><path d="M3 8V6.59764C3 5.16301 4.16301 4 5.59764 4H8.19722C9.3235 4 10.3753 4.56288 11 5.5C11.3 5.95 11.7 6.33 12.2 6.6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="var(--accent)"/><path d="M12 7H5C3.89543 7 3 7.89543 3 9V17C3 18.6569 4.34315 20 6 20H18C19.6569 20 21 18.6569 21 17V9C21 7.89543 20.1046 7 19 7H12Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg>Travel</span><div id="files"></div></div>
+        </div>
+      </div>
+      <div class="screen" id="screen">
+        <video id="v" src="video/waves.mp4" muted playsinline loop preload="auto"></video>
+        <div id="hole"><p lang="en">Playing in the small window</p><p lang="fr">Lecture dans la petite fenêtre</p></div>
+      </div>
     </div>
-    <div class="screen" id="screen">
-      <video id="v" src="waves.mp4" poster="img/poster.webp" muted playsinline loop preload="metadata"></video>
-      <div id="hole"><p lang="en">Playing in the small window</p><p lang="fr">Lecture dans la petite fenêtre</p></div>
-    </div>
-    <div class="ctl">
-      <button class="i jump" data-jump="-5" data-en="Back 5 seconds" data-fr="Reculer de 5 secondes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10C19.5714 8 17.4286 4 12.2857 4C7.14286 4 5.42857 8 4.57143 10M9.71429 8.5L4.57143 10L2 6.5"/><text x="12" y="19.5" text-anchor="middle" font-size="10" fill="currentColor" stroke="none">5</text></svg></button>
-      <button id="play" data-en="Play or pause" data-fr="Lecture ou pause"><svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path id="pp" d=""/></svg></button>
-      <button class="i jump" data-jump="5" data-en="Forward 5 seconds" data-fr="Avancer de 5 secondes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10C4.42857 8 6.57143 4 11.7143 4C16.8571 4 18.5714 8 19.4286 10M14.2857 8.5L19.4286 10L22 6.5"/><text x="12" y="19.5" text-anchor="middle" font-size="10" fill="currentColor" stroke="none">5</text></svg></button>
+    <div class="ctl"><button class="b " id="prev" data-en="Previous" data-fr="Précédent"><svg viewBox="0 0 24 24" fill="none"><path d="M10 17V7H8V17H10Z" fill="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M17 17V7L11 12L17 17Z" fill="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></button><button id="play" data-en="Play or pause" data-fr="Lecture ou pause"><svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path id="pp" d=""/></svg></button><button class="b " id="next" data-en="Next" data-fr="Suivant"><svg viewBox="0 0 24 24" fill="none"><path d="M8 17V7L14 12L8 17Z" fill="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M15 17V7H17V17H15Z" fill="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></button>
       <span class="time" id="now">00:00:00</span>
       <div id="seek" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0" data-en="Position" data-fr="Position"><div id="fill"></div><div id="knob"></div><div id="peek"><video id="pv" muted playsinline preload="none"></video><span id="pt"></span></div></div>
       <span class="time" id="dur">00:00:40</span>
-    </div>
-  </figure>
+      <div class="rest deco" aria-hidden="true"><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M13 12V5.62954C13 4.88339 12.2124 4.40006 11.5471 4.73796L4.54713 8.29352C4.21146 8.46402 4 8.8086 4 9.1851V12V14.8149C4 15.1914 4.21146 15.536 4.54713 15.7065L11.5471 19.262C12.2124 19.5999 13 19.1166 13 18.3705V12Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M16 11L16 13" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M19 10L19 14" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M22 8L22 16" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="vol"></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3V21" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M16 6V18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M20 9V15" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M8 8V16" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M4 11V13" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 13H13M15.5 13H19" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M5 16H8M14 16H19M11.5 16H10.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><rect x="1.75" y="4.75" width="20.5" height="14.5" rx="3.25" stroke-width="1.5" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M17.4446 6.55304C18.2389 6.08302 19.264 6.34734 19.732 7.14287L20.1272 7.81473C20.5792 8.58305 20.314 9.57268 19.5384 10.012C19.0298 10.3001 18.7195 10.8432 18.7295 11.4277L18.748 12.5095C18.7579 13.0825 19.0699 13.6076 19.5685 13.8901C20.3553 14.336 20.6243 15.3399 20.1658 16.1193L19.7554 16.8169C19.2998 17.5913 18.3073 17.8572 17.5256 17.4142C17.0137 17.1242 16.386 17.1294 15.8791 17.4279L14.9106 17.9983C14.4184 18.2881 14.1163 18.8165 14.1163 19.3876C14.1163 20.2781 13.3945 21 12.504 21H11.5747C10.6968 21 9.98509 20.2883 9.98512 19.4103C9.98514 18.8283 9.66709 18.2929 9.15602 18.0144L8.16704 17.4756C7.66046 17.1996 7.04729 17.2047 6.54538 17.4891C5.75241 17.9384 4.74564 17.6687 4.28351 16.8831L3.87302 16.1854C3.42104 15.4171 3.68617 14.4275 4.46172 13.9881C4.97024 13.6999 5.28053 13.1568 5.27052 12.5725L5.25197 11.4905C5.24215 10.9175 4.93008 10.3924 4.43146 10.1099C3.64468 9.66408 3.37571 8.66014 3.83425 7.8807L4.24456 7.18324C4.70017 6.40876 5.69274 6.14283 6.47454 6.58579C6.98638 6.87579 7.6141 6.87056 8.12104 6.57205L9.08957 6.00173C9.58169 5.71195 9.8838 5.18346 9.8838 4.61236C9.8838 3.72188 10.6057 3 11.4962 3H12.4027C13.2932 3 14.0151 3.72188 14.0151 4.61236C14.0151 5.18346 14.3172 5.71195 14.8093 6.00173L15.7486 6.55483C16.2721 6.86309 16.9218 6.8624 17.4446 6.55304Z" stroke-width="1.5" stroke="currentColor"/><path d="M10.5 14.625V9.625L14.5 12.125L10.5 14.625Z" fill="currentColor" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span><span class="b " aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M8 12H20" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M4 12H5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M8 7H20" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M4 7H5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M8 17H20" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/><path d="M4 17H5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg></span></div></div>
+  </div></figure>
 
 <div class="wrap">
   <div id="mini"><button class="i" id="x" data-en="Close the small window" data-fr="Fermer la petite fenêtre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 7L17 17M17 7L7 17"/></svg></button></div>
 
   <div class="tints">
-    <p lang="en">This player works: play it, hover the bar to preview, pick a color. RLC has the same ten.</p>
-    <p lang="fr">Ce lecteur marche : lancez-le, survolez la barre pour un aperçu, changez la couleur. RLC propose les dix mêmes.</p>
+    <p lang="en">Try it: play a file from the left bar, hover the timeline to preview, pick a color. RLC has the same ten. The gray icons on the right are only part of the picture here.</p>
+    <p lang="fr">Essayez : lancez un fichier de la barre de gauche, survolez la barre de lecture pour un aperçu, changez la couleur. RLC propose les dix mêmes. Les icônes grises de droite sont ici seulement pour l'image.</p>
     <div id="sw"></div>
   </div>
 </div>
-
-<section class="wrap">
-  <div class="two">
-    <h2><span lang="en">Your files beside the video</span><span lang="fr">Vos fichiers à côté de la vidéo</span></h2>
-    <p lang="en">Open the left bar to browse your folders, music and playlists while the video keeps playing. Here is the whole app, full size.</p>
-    <p lang="fr">Ouvrez la barre de gauche pour parcourir vos dossiers, votre musique et vos playlists pendant que la vidéo continue. Voici l'application entière, en grand.</p>
-  </div>
-  <img class="shot" id="app" src="img/app-en.webp" width="1920" height="1080" loading="lazy" alt="RLC in a large window, with the left bar open on a folder and a video playing">
-</section>
 
 <section class="wrap">
   <div class="two">
@@ -300,20 +325,18 @@ const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStor
 // couleurs du thème, celles de RLC
 const TINTS=[['#38BDF8','Sky blue','Bleu ciel'],['#D37918','Orange','Orange'],['#E15032','Red','Rouge'],['#C49E23','Yellow','Jaune'],['#19A234','Green','Vert'],['#18AAD3','Cyan','Cyan'],['#185DD3','Blue','Bleu'],['#8E42FF','Purple','Violet'],['#F052B3','Pink','Rose'],['#AFAFAF','Gray','Gris']];
 $('sw').innerHTML=TINTS.map(([c,en,fr])=>`<button style="--c:${c}" data-c="${c}" data-en="${en}" data-fr="${fr}"></button>`).join('');
-const mark=c=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M60 8V22M45 22H75M30 42H90M56 22L36 110M64 22L84 110M45.5 80H74.5"/></svg>`;
 function tint(c){
   if(!TINTS.some(t=>t[0]===c))c=TINTS[0][0];
   root.style.setProperty('--accent',c);
   root.style.setProperty('--on',/185DD3|8E42FF/.test(c)?'#fff':'#151515');
   document.querySelector('.logo path').style.stroke=c;
-  $('mk').src='data:image/svg+xml,'+encodeURIComponent(mark(c));
   for(const b of $('sw').children)b.setAttribute('aria-pressed',b.dataset.c===c);
 }
 $('sw').onclick=e=>{const c=e.target.dataset?.c;if(c){tint(c);keep('tint',c)}};
 
 // langue
 function lang(l){
-  root.lang=l;$('lib').src=`img/library-${l}.webp`;$('app').src=`img/app-${l}.webp`;
+  root.lang=l;$('lib').src=`img/library-${l}.webp`;
   document.title=l==='fr'?'RLC, un lecteur pour Windows et Linux':'RLC, a media player for Windows and Linux';
   for(const b of document.querySelectorAll('[data-en]')){b.setAttribute('aria-label',b.dataset[l]);if(b.id!=='seek')b.title=b.dataset[l]}
 }
@@ -326,28 +349,46 @@ const PLAY='M8 16.9554V7.04464C8 6.21249 8.95708 5.7444 9.61394 6.25529L15.9851 
 let raf=0;
 function draw(){
   const t=v.currentTime,p=t/len()*100;
-  $('fill').style.width=`calc(${p}% - 2px)`;$('knob').style.left=`clamp(3px,${p}%,calc(100% - 6px))`;
+  $('fill').style.width=`calc(${p}% - 2px)`;$('knob').style.left=`clamp(3px,${p}%,calc(100% - 5px))`;
   $('now').textContent=clock(t);$('seek').setAttribute('aria-valuenow',Math.round(t));$('seek').setAttribute('aria-valuetext',clock(t));
 }
 const loop=()=>{draw();raf=requestAnimationFrame(loop)};
 const icon=()=>$('pp').setAttribute('d',v.paused?PLAY:PAUSE);
 const toggle=()=>v.paused?v.play().catch(()=>{}):v.pause();
+const FILES=[['aurora','Aurora.mp4'],['interview','Interview.mp4'],['lowtide','Low tide.mp4'],['waves','Waves.mp4']];
+let cur=3;
+$('files').innerHTML=FILES.map(([id,n],i)=>`<button class="row" data-i="${i}"><img src="img/t-${id}.webp" alt="">${n}</button>`).join('');
+function mark(){
+  $('name').textContent=FILES[cur][1];
+  for(const b of $('files').children)b.setAttribute('aria-current',+b.dataset.i===cur);
+  $('prev').disabled=cur===0;$('next').disabled=cur===FILES.length-1;
+}
+function open(i){
+  if(!FILES[i])return;
+  cur=i;v.src=`video/${FILES[i][0]}.mp4`;pv.removeAttribute('src');mark();v.play().catch(()=>{});
+  if(narrow.matches)$('view').classList.remove('shown');
+}
+const narrow=matchMedia('(max-width:560px)');
+$('view').classList.toggle('shown',!narrow.matches);
+$('files').onclick=e=>{const b=e.target.closest('button');if(b)open(+b.dataset.i)};
+$('prev').onclick=()=>open(cur-1);$('next').onclick=()=>open(cur+1);
+$('side').onclick=()=>$('view').classList.toggle('shown');
 const go=t=>{v.currentTime=Math.min(Math.max(t,0),len()-.05);draw()};
 v.onplay=()=>{icon();cancelAnimationFrame(raf);loop();place()};
 v.onpause=()=>{icon();cancelAnimationFrame(raf);draw()};
-v.onseeked=draw;v.onloadedmetadata=()=>{$('dur').textContent=clock(len());$('seek').setAttribute('aria-valuemax',Math.round(len()))};
+let first=true;
+v.onseeked=draw;v.onloadedmetadata=()=>{if(first){first=false;if(v.currentTime<1)v.currentTime=7}$('dur').textContent=clock(len());$('seek').setAttribute('aria-valuemax',Math.round(len()))};
 $('play').onclick=toggle;
 const full=()=>document.fullscreenElement?document.exitFullscreen():$('player').requestFullscreen?$('player').requestFullscreen().catch(()=>{}):v.webkitEnterFullscreen?.();
 $('full').onclick=full;
 // comme dans RLC : un clic sur l'image ne met pas en pause, un double clic donne le plein écran ; à l'arrêt, un clic lance
 $('screen').onclick=()=>{if(v.paused)toggle()};
 $('screen').ondblclick=full;
-for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>go(v.currentTime+ +b.dataset.jump);
 const bar=$('seek'),at=e=>{const r=bar.getBoundingClientRect();return Math.min(Math.max((e.clientX-r.left)/r.width,0),1)};
 let down=false,want=null;
 const peek=e=>{
   const p=at(e),w=bar.clientWidth,x=Math.min(Math.max(p*w,95),Math.max(w-95,95));
-  if(!pv.src){pv.preload='auto';pv.src='waves.mp4'}
+  if(!pv.src){pv.preload='auto';pv.src=v.currentSrc}
   $('peek').classList.add('on');$('peek').style.left=x+'px';$('pt').textContent=clock(p*len());
   want=p*len();if(!pv.seeking){pv.currentTime=want;want=null}
 };
@@ -359,9 +400,9 @@ bar.onpointerleave=()=>$('peek').classList.remove('on');
 bar.onkeydown=e=>{const k={ArrowLeft:-5,ArrowRight:5}[e.key];if(k){e.preventDefault();go(v.currentTime+k)}};
 
 // petite fenêtre : la vidéo en cours suit quand le lecteur sort de l'écran
-let away=false;
+let away=false,small=false;
 function place(){
-  const out=away&&!v.paused&&!document.fullscreenElement, now=document.body.classList.contains('out');
+  const out=(away||small)&&!v.paused&&!document.fullscreenElement, now=document.body.classList.contains('out');
   if(out===now)return;
   const t=v.currentTime,run=!v.paused;
   document.body.classList.toggle('out',out);
@@ -371,14 +412,15 @@ function place(){
 }
 const seen=new IntersectionObserver(([e])=>{away=!e.isIntersecting;if(!away||!v.paused)place();if(!away&&document.body.classList.contains('out'))place()});
 seen.observe($('screen'));
-$('x').onclick=()=>{v.pause();document.body.classList.remove('out');$('screen').prepend(v)};
-$('mini').addEventListener('click',e=>{if(e.target===v)$('top').scrollIntoView()});
+$('pip').onclick=()=>{small=!small;if(v.paused)v.play().catch(()=>{});else place()};
+$('x').onclick=()=>{small=false;v.pause();document.body.classList.remove('out');$('screen').prepend(v)};
+$('mini').addEventListener('click',e=>{if(e.target===v){small=false;if(away)$('top').scrollIntoView();else place()}});
 
 // le bouton du haut donne directement le bon fichier
 const ua=navigator.userAgent,files=document.querySelectorAll('.dl .get');
 if(/Windows/.test(ua))$('main').href=files[0].href;else if(/Linux/.test(ua)&&!/Android/.test(ua))$('main').href=files[1].href;
 
-lang(keep('lang')||(/^fr/i.test(navigator.language)?'fr':'en'));tint(keep('tint')||TINTS[0][0]);icon();draw();
+lang(keep('lang')||(/^fr/i.test(navigator.language)?'fr':'en'));tint(keep('tint')||TINTS[0][0]);mark();icon();draw();
 }
 </script>
 </body>
