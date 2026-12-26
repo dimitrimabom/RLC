@@ -3,9 +3,11 @@
 # RLC
 
 **A modern, open source media player for Windows and Linux.**
-Built with Rust and [Slint](https://slint.dev/) on top of the [libVLC](https://www.videolan.org/vlc/libvlc.html) playback engine.
+Design based on [VLC Redesign](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) by [Juxtopposed](https://www.youtube.com/@juxtopposed). Built with Rust and [Slint](https://slint.dev/) on top of the [libVLC](https://www.videolan.org/vlc/libvlc.html) playback engine.
 
-> 🇫🇷 *RLC est un lecteur de vidéos et de musique pour Windows et Linux, en français et en anglais. Il est écrit en Rust et lit les fichiers avec le moteur libVLC. Tout est compris : rien d'autre à installer.*
+**[Website](https://dimitrimabom.github.io/RLC/)**, with a player you can try in the page.
+
+> 🇫🇷 *RLC est un lecteur de vidéos et de musique pour Windows et Linux, en français et en anglais. Il est écrit en Rust et lit les fichiers avec le moteur libVLC. Tout est compris : rien d'autre à installer. Son design part de la maquette [VLC Redesign](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) de [Juxtopposed](https://www.youtube.com/@juxtopposed), avec des modifications. RLC est fait avec Claude Code.*
 
 RLC is the new version of **Pylon**, rewritten from scratch. The Python version stays in the history of this repository, under the tag `v0.2.1-alpha`.
 
@@ -84,10 +86,17 @@ bash ../setup/linux.sh . ..
 
 ## Credits
 
-- **Design:** based on [VLC Redesign (Community)](https://www.figma.com/design/brj874B5fHJXFv7zJ57enB/VLC-Redesign--Community-) by **juxtopposed** ([YouTube](https://www.youtube.com/@juxtopposed), [the video about this design](https://www.youtube.com/watch?v=ERFeOgqk324)). Full credit for the layout and visual language goes to them. The interface icons were exported from that design. If you are its author and would like something changed or removed, please open an issue.
+- **Design:** [VLC Redesign](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) by **Juxtopposed**, who imagined a new face for VLC and shared the mockup with everyone. See [the video, "I Redesigned VLC After 25 Years"](https://www.youtube.com/watch?v=ERFeOgqk324) and [the YouTube channel](https://www.youtube.com/@juxtopposed).
+  - From the mockup: the layout of the player, the panels and the library, the dark look, nine of the ten theme colours and the interface icons, exported from the Figma file.
+  - Changed in RLC: the name, the logo, the typeface, sky blue as the starting colour, the glow that follows the music, the small window reduced to the picture.
+  - If you are its author and would like something changed or removed, please open an issue.
 - **Playback:** libVLC, by VideoLAN and contributors.
 
-RLC is independent: it is not made by, affiliated with or endorsed by VideoLAN or juxtopposed. "VLC" and the cone are trademarks of VideoLAN.
+RLC is independent: it is not made by, affiliated with or endorsed by VideoLAN or Juxtopposed. "VLC" and the cone are trademarks of VideoLAN.
+
+## Made with Claude Code
+
+In the interest of transparency: the code of RLC was written with [Claude Code](https://claude.com/claude-code), the AI coding tool from Anthropic. I decide what RLC should do, try each version and ask for corrections. The code is all here for anyone to read and check.
 
 ## License
 
