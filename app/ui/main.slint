@@ -5,22 +5,6 @@ import { Prefs } from "prefs.slint";
 import { NetBox, ConvertBox, Welcome } from "more.slint";
 export { T, Ico, Row, Tile, Side, Crumb, Entry }
 
-// Trait dessiné dans un repère fixe, agrandi à la taille du design.
-// Slint retire l'épaisseur du trait de la place disponible : on la rajoute, sinon le dessin rétrécit.
-component Stroke inherits Rectangle {
-    in property <float> w; in property <float> h;
-    in property <string> d;
-    in property <color> ink: T.accent;
-    in property <length> thick;
-    in property <length> k: T.u;
-    width: root.w * root.k; height: root.h * root.k;
-    Path {
-        x: -root.thick / 2; y: -root.thick / 2; width: root.width + root.thick; height: root.height + root.thick;
-        viewbox-width: root.w; viewbox-height: root.h; commands: root.d;
-        stroke: root.ink; stroke-width: root.thick; stroke-line-cap: round; fill: transparent;
-    }
-}
-
 // Pylône bleu et ses câbles : rien n'est en lecture.
 component Empty inherits Rectangle {
     background: T.stage; clip: true;
@@ -41,13 +25,11 @@ component Empty inherits Rectangle {
     Label { text: "RLC"; color: T.strong; font-size: 34 * T.u; font-weight: 700; x: root.cx - self.width / 2; y: root.cy + 210 * T.u; }
     Label { text: T.fr ? "Aucune lecture en cours" : "Nothing is playing"; font-size: 22 * T.u; x: root.cx - self.width / 2; y: root.cy + 255 * T.u; }
 }
-// Barre de lecture : le plein et l'onde (vidéo), ou la vraie forme du son (audio).
+// Barre de lecture : un plein souligné d'un filet (vidéo), ou la vraie forme du son (audio).
 component Seek inherits Rectangle {
     in property <float> value;
     in property <bool> audio;
-    in property <float> phase;
     in property <[float]> levels;
-    in property <string> wave;
     in property <int> bars: floor((root.width / T.u - 14) / 5) + 1;
     out property <float> at: max(0, min(1, (a.mouse-x / T.u - 10) / (root.width / T.u - 20)));
     out property <bool> hovering: a.has-hover;
@@ -60,12 +42,7 @@ component Seek inherits Rectangle {
     accessible-role: slider; accessible-label: T.fr ? "Position" : "Seek"; accessible-value: round(root.value * 100);
     if !root.audio && root.live: Rectangle {
         x: 2 * T.u; y: 2 * T.u; width: root.knob + 2 * T.u; height: 24 * T.u; border-radius: 3 * T.u; background: T.accent-dim; clip: true;
-        Rectangle {
-            x: 6 * T.u; width: max(0px, parent.width - 14 * T.u); clip: true;
-            Stroke {
-                x: (root.phase - 1) * 35 * T.u; y: 5 * T.u; w: 2100; h: 14; d: root.wave; thick: 1.7 * T.u;
-            }
-        }
+        Rectangle { y: parent.height - self.height; height: 3 * T.u; background: T.accent; }
     }
     if root.audio && root.levels.length > 0: Rectangle {
         for i in root.bars: Rectangle {
@@ -88,14 +65,12 @@ component Seek inherits Rectangle {
 component VolumePart inherits Rectangle {
     in property <length> from;
     in property <color> ink;
-    in property <string> d;
     clip: true; x: root.from; y: 0; height: 28 * T.u;
-    Stroke { x: 4 * T.u - root.from; y: 0; w: 81; h: 28; d: root.d; ink: root.ink; thick: 2.2 * T.u; }
+    Path { x: -root.from; y: 0; width: 89 * T.u; height: 28 * T.u; viewbox-width: 89; viewbox-height: 28; fill: root.ink; commands: "M4 10.9L85 2.9V25.1L4 17.1Z"; }
 }
-// Volume : l'onde grandit avec le son, blanche jusqu'à 100 %, à la couleur du thème au-dessus.
+// Volume : un triangle qui se remplit, clair jusqu'à 100 %, à la couleur du thème au-dessus.
 component Volume inherits Rectangle {
     in property <float> level;       // 0 à 2
-    in property <string> wave;
     callback moved(float);
     callback stepped(int);
     width: 89 * T.u; height: 28 * T.u;
@@ -103,11 +78,10 @@ component Volume inherits Rectangle {
     accessible-role: slider; accessible-label: "Volume"; accessible-value: round(root.level * 100);
     Path { width: 100%; height: 100%; viewbox-width: 89; viewbox-height: 28; fill: T.track;
         commands: "M3.6 19.4C1.55 19.2 0 17.4 0 15.4V12.6C0 10.6 1.55 8.8 3.6 8.6L85.7 0.33C87.5 0.15 89 1.5 89 3.3V24.7C89 26.5 87.5 27.8 85.7 27.7Z"; }
-    Rectangle { x: root.end; width: max(0px, 85 * T.u - root.end); height: 1.6 * T.u; background: T.line; }
-    VolumePart { from: 0px; width: min(root.end, 44.5 * T.u); ink: T.strong; d: root.wave; visible: root.level > 0; }
-    if root.level > 1: VolumePart { from: 44.5 * T.u; width: root.end - 44.5 * T.u; ink: T.accent; d: root.wave; }
+    if root.level > 0: VolumePart { from: 0px; width: min(root.end, 44.5 * T.u); ink: T.title; }
+    if root.level > 1: VolumePart { from: 44.5 * T.u; width: root.end - 44.5 * T.u; ink: T.accent; }
     if root.level <= 0: Rectangle { x: 3 * T.u; width: 6 * T.u; height: 6 * T.u; border-radius: 3 * T.u; background: T.cut; }
-    Rectangle { x: 43.6 * T.u; width: 1.8 * T.u; height: 20 * T.u; background: T.strong; }
+    Rectangle { x: 43.7 * T.u; width: 1.6 * T.u; height: 18 * T.u; background: T.ico; }
     a := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.moved((self.mouse-x / T.u - 4) / 40.5); } }
@@ -115,31 +89,55 @@ component Volume inherits Rectangle {
         scroll-event(e) => { root.stepped(e.delta-y > 0 ? 1 : -1); accept }
     }
 }
-component Big inherits Text { in property <length> k: T.u; font-family: T.font; font-weight: 400; stroke: T.outline.with-alpha(0.85); stroke-width: 2 * root.k; stroke-style: outside; }
-component NoteLine inherits Rectangle {
-    in property <length> k: T.u;
-    in property <string> d;
-    in property <color> ink;
-    in property <length> from;
-    clip: true; x: 10 * root.k + root.from; y: 44 * root.k; height: 48 * root.k;
-    for c in [{ k: T.outline.with-alpha(0.85), w: 4.6 }, { k: root.ink, w: 2.2 }]: Stroke { k: root.k; x: 4 * root.k - root.from; y: 0; w: 300; h: 48; d: root.d; ink: c.k; thick: c.w * root.k; }
-}
-// Message « volume » posé sur l'image : traits fins, cernés juste assez pour rester lisibles sur du clair.
+component Big inherits Text { in property <length> k: T.u; font-family: T.font; font-weight: 700; stroke: T.outline.with-alpha(0.85); stroke-width: 2 * root.k; stroke-style: outside; }
+// Message « volume » posé sur l'image : le chiffre et un trait fin, cernés juste assez pour rester lisibles sur du clair.
 component VolumeNote inherits Rectangle {
     in property <length> k: T.u;      // une unité, plus petite quand l'image est étroite
     in property <float> level;
-    in property <string> wave;
-    in property <string> wave-big;
     property <color> ink: root.level > 1.001 ? T.accent : T.strong;
-    width: 328 * root.k; height: 116 * root.k;
-    big := Big { k: root.k; text: round(root.level * 100) + " %"; color: root.ink; font-size: 36 * root.k; x: parent.width - self.width - 14 * root.k; y: 2 * root.k; }
-    Image { source: root.level > 0 ? @image-url("icons/volume_high.svg") : @image-url("icons/volume_mute.svg"); colorize: root.ink; width: 26 * root.k; height: 26 * root.k; x: big.x - 36 * root.k; y: 13 * root.k; }
-    if root.level < 1: Rectangle { x: (14 + root.level * 300) * root.k; y: 67 * root.k; width: (1 - root.level) * 300 * root.k; height: 2 * root.k; background: T.strong.with-alpha(0.45); }
-    if root.level > 0: NoteLine { k: root.k; from: root.level > 1 ? (4 + (root.level - 1) * 300) * root.k : 0px; width: (8 + min(1, root.level) * 300) * root.k - self.from; d: root.wave; ink: T.strong; visible: root.level < 1.999; }
-    if root.level > 1: NoteLine { k: root.k; width: (4 + (root.level - 1) * 300 + (root.level >= 1.999 ? 4 : 0)) * root.k; d: root.wave-big; ink: T.accent; }
-    if root.level > 1.001: Big { k: root.k; x: parent.width - self.width - 14 * root.k; y: 90 * root.k; font-size: 15 * root.k; color: root.ink; text: "+" + round((root.level - 1) * 100) + (T.fr ? " % amplifié" : " % boosted"); }
+    width: 200 * root.k; height: 92 * root.k;
+    Big { k: root.k; text: round(root.level * 100) + " %"; color: root.ink; font-size: 36 * root.k; x: parent.width - self.width; y: 0; }
+    line := Rectangle { y: 54 * root.k; height: 3 * root.k; border-radius: self.height / 2; background: T.strong.with-alpha(0.35);
+        Rectangle { x: -1.5 * root.k; y: -1.5 * root.k; width: parent.width + 3 * root.k; height: 6 * root.k; border-radius: 3 * root.k; background: T.outline.with-alpha(0.6); }
+        Rectangle { background: T.strong.with-alpha(0.35); border-radius: parent.border-radius; }
+        Rectangle { x: 0; width: parent.width * min(1, root.level); background: T.strong; border-radius: parent.border-radius; }
+        if root.level > 1: Rectangle { x: 0; width: parent.width * (root.level - 1); background: T.accent; border-radius: parent.border-radius; }
+    }
+    if root.level > 1.001: Big { k: root.k; x: parent.width - self.width; y: 66 * root.k; font-size: 15 * root.k; color: root.ink; text: "+" + round((root.level - 1) * 100) + (T.fr ? " % amplifié" : " % boosted"); }
+}
+// Lecture ou pause : un signe plein, le temps d'un instant.
+component Sign inherits Rectangle {
+    in property <length> k: T.u;
+    in property <bool> pause;
+    width: 56 * root.k; height: 60 * root.k;
+    if !root.pause: Path { x: 0; y: 0; width: 100%; height: 100%; viewbox-width: 56; viewbox-height: 60; fill: T.strong; stroke: T.outline.with-alpha(0.7); stroke-width: 1.5 * root.k;
+        commands: "M9.5 3L52.5 27.4Q56 30 52.5 32.6L9.5 57Q4 59.6 4 53V7Q4 0.4 9.5 3Z"; }
+    if root.pause: Rectangle { for i in 2: Rectangle { x: (8 + 30 * i) * root.k; y: 2 * root.k; width: 18 * root.k; height: 56 * root.k; border-radius: 4.5 * root.k; background: T.strong; border-width: 1.5 * root.k; border-color: T.outline.with-alpha(0.7); } }
 }
 
+// Musique : une lumière aux couleurs de la pochette, ou du dessin du fichier, gonfle avec les basses.
+component Halo inherits Rectangle {
+    in property <image> cover; in property <image> sleeve; in property <image> glow; in property <image> ring;
+    in property <bool> pictured;
+    in property <color> ground;
+    in property <float> low;
+    in property <float> turn;
+    property <length> k: min(root.height, root.width * 0.8) / 360;
+    clip: true;
+    background: @radial-gradient(circle, root.ground.brighter(25%) 0%, root.ground.darker(60%) 80%);
+    Image { source: root.glow; width: (root.pictured ? 330 + 130 * root.low : 460 + 150 * root.low) * root.k; height: self.width; opacity: 0.35 + 0.6 * min(1, root.low); }
+    if root.pictured: Image {
+        property <float> r: root.sleeve.width / max(1, root.sleeve.height);
+        property <length> s: 190 * root.k * (1 + 0.025 * root.low);
+        source: root.sleeve; image-fit: ImageFit.fill;
+        width: self.s * min(1, self.r); height: self.s / max(1, self.r);
+    }
+    if !root.pictured: Rectangle {
+        width: 270 * root.k * (1 + 0.05 * root.low); height: self.width;
+        Image { source: root.ring.width > 0 ? root.ring : root.cover; width: 100%; height: 100%; transform-rotation: root.turn * 1deg; }
+        Rectangle { width: (24 + 13 * root.low) * root.k; height: self.width; border-radius: self.width / 2; background: T.strong; }
+    }
+}
 // Petite fenêtre d'une musique : pochette, titre, onde ; les boutons prennent la place de l'artiste quand la souris est là.
 component SongBar inherits Rectangle {
     in property <image> cover; in property <color> ground;
@@ -205,6 +203,8 @@ export component Main inherits Window {
     in property <[float]> marks;
     in property <bool> show-name: true;
     in property <float> pic-ratio;        // forme de l'image affichée ; 0 : elle remplit la scène
+    in property <bool> inner;             // l'interface peint elle-même la vidéo (Linux)
+    in property <image> frame; in property <bool> cropped;
     in property <float> pic-wide;         // largeur imposée par le zoom ; 0 : ajustée à la fenêtre
     in property <bool> mouse-seen;           // la souris vient de bouger
     in property <string> note;            // message à la place de celui du volume
@@ -258,14 +258,12 @@ export component Main inherits Window {
     in property <string> total: "00:00:00";
     in property <image> peek-pic; in property <string> peek;            // temps sous la souris
     in property <float> position;
-    in property <float> phase;
     in property <[float]> levels;
     in property <float> level: 1;
     in property <bool> noted;             // message du volume affiché
-    in property <string> seek-wave;
-    in property <string> small-wave;
-    in property <string> note-wave;
-    in property <string> note-wave-big;
+    in property <bool> pictured;          // la musique a une pochette
+    in property <image> sleeve; in property <image> glow; in property <image> ring; in property <float> low; in property <float> turn;
+    in property <int> sign;               // 1 : lecture, 2 : pause, à la place du volume
     callback play(); callback prev(); callback next(); callback open(); callback mute(); callback fullscreen();
     callback stage-click(); callback stage-double(); callback woke(float); callback wheel(float, float); callback seek(float); callback hover(float);
     callback set-level(float); callback step(int); callback key(string, bool, bool, bool) -> bool;
@@ -284,8 +282,13 @@ export component Main inherits Window {
         if !root.has-media: Empty { }
         if root.has-media && !root.video-shown: Rectangle {
             background: root.ground;
-            Image { source: root.cover; width: 100%; height: 100%; image-fit: root.audio ? ImageFit.contain : ImageFit.cover; }
+            if !root.audio: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+            if root.audio: Halo { cover: root.cover; sleeve: root.sleeve; pictured: root.pictured; glow: root.glow; ring: root.ring; ground: root.ground; low: root.low; turn: root.turn; }
             if root.failed: Label { text: T.fr ? "Impossible de lire ce fichier" : "This file can't be played"; color: T.strong; font-size: 26 * T.u; font-weight: 700; }
+        }
+        if root.inner && root.has-media && root.video-shown: Rectangle {
+            background: T.bands;
+            Image { source: root.frame; width: pic.w; height: pic.h; image-fit: root.pic-ratio <= 0 ? ImageFit.contain : root.cropped ? ImageFit.cover : ImageFit.fill; }
         }
         t := TouchArea {
             mouse-cursor: root.up || root.mouse-seen ? default : none;
@@ -314,7 +317,8 @@ export component Main inherits Window {
             property <length> room: max(40 * T.u, self.width - 2 * self.gap);
             x: (parent.width - self.w) / 2; y: self.top;
             width: max(60 * T.u, min(self.x + self.w, root.panel-open ? side.x - root.near-w : parent.width) - self.x); height: max(0px, parent.height - self.top);
-            VolumeNote { k: min(1, pic.width / (356 * T.u)) * T.u; x: parent.width - self.width - 14 * self.k; y: min(22 * T.u, pic.gap); level: root.level; wave: root.note-wave; wave-big: root.note-wave-big; opacity: root.noted && root.note == "" ? 1 : 0; visible: self.opacity > 0; animate opacity { duration: 180ms; } }
+            VolumeNote { k: min(1, pic.width / (264 * T.u)) * T.u; x: parent.width - self.width - pic.gap; y: min(22 * T.u, pic.gap); level: root.level; opacity: root.noted && root.note == "" && root.sign == 0 ? 1 : 0; visible: self.opacity > 0; animate opacity { duration: 180ms; } }
+            for i in 2: Sign { k: min(1, pic.width / (264 * T.u)) * T.u; pause: i == 1; x: parent.width - self.width - pic.gap; y: min(22 * T.u, pic.gap); opacity: root.noted && root.note == "" && root.sign == i + 1 ? 1 : 0; visible: self.opacity > 0; animate opacity { duration: 180ms; } }
             ruler := Big { visible: false; font-size: 28 * T.u; text: root.note; }
             Big {
                 property <float> fit: max(0.6, min(1, pic.room / (ruler.preferred-width + 2 * T.u)));
@@ -334,6 +338,12 @@ export component Main inherits Window {
         has-media: root.has-media; audio: root.audio; playing: root.playing; name: root.name; folder: root.folder; cover: root.cover; ground: root.ground; position: root.position; levels: root.levels;
         go(p) => { root.lib-go(p); } back => { root.lib-back(); } next => { root.lib-next(); } open(k, id) => { root.lib-tile(id); } menu(k, i, n, x, y) => { root.lib-menu(k, i, n, x, y); } filter(t) => { root.lib-filter(t); }
         flow => { root.lib-flow(); } add => { root.lib-add(); } player => { root.lib-player(); } play => { root.play(); } queue => { root.lib-queue(); } seek(v) => { root.seek(v); }
+    }
+    // la vidéo continue dans la petite carte de la bibliothèque
+    if root.inner && root.lib-open && !root.mini && root.has-media && root.video-shown: Rectangle {
+        x: root.card-x; y: root.card-y; width: root.card-w; height: root.card-h; background: T.bands; clip: true;
+        Image { source: root.frame; width: 100%; height: 100%; image-fit: root.cropped ? ImageFit.cover : ImageFit.contain; }
+        TouchArea { mouse-cursor: pointer; clicked => { root.lib-player(); } }
     }
     besides := Beside {
         visible: root.near; x: 0; y: 41 * T.u; height: root.height - 95 * T.u; span <=> root.side-span; most: root.width / T.u - 460;
@@ -390,7 +400,7 @@ export component Main inherits Window {
             x: root.width - self.width; width: 428 * T.u - foot.gap;
             Label { x: 4 * T.u; width: 86 * T.u; horizontal-alignment: center; text: root.total; font-weight: 700; }
             Btn { x: 98 * T.u; icon: root.level > 0 ? @image-url("icons/volume_high.svg") : @image-url("icons/volume_mute.svg"); label: T.fr ? "Couper le son" : "Mute"; clicked => { root.mute(); } }
-            Volume { x: 136 * T.u; level: root.level; wave: root.small-wave; moved(v) => { root.set-level(v); } stepped(d) => { root.step(d); } }
+            Volume { x: 136 * T.u; level: root.level; moved(v) => { root.set-level(v); } stepped(d) => { root.step(d); } }
             Btn { x: 241 * T.u; lit: root.panel-open && root.tab == "audio"; icon: @image-url("icons/audio.svg"); label: T.fr ? "Pistes audio" : "Audio tracks"; clicked => { root.panel("tracks", "audio"); } }
             if !root.audio: Btn { x: 283 * T.u; lit: root.panel-open && root.tab == "subs"; icon: @image-url("icons/subtitles.svg"); label: T.fr ? "Sous-titres" : "Subtitles"; clicked => { root.panel("tracks", "subs"); } }
             if !root.audio: Btn { x: 325 * T.u; lit: root.panel-open && root.group == "settings"; icon: @image-url("icons/playback_settings.svg"); label: T.fr ? "Réglages de lecture" : "Playback settings"; clicked => { root.panel("settings", "playback"); } }
@@ -399,11 +409,11 @@ export component Main inherits Window {
         if root.compact: Btn { x: root.width - 53 * T.u; size: 20 * T.u; lit: root.mini; icon: @image-url("icons/pip.svg"); label: root.mini ? (T.fr ? "Fenêtre normale" : "Normal window") : (T.fr ? "Petite fenêtre" : "Small window"); clicked => { root.small(); } }
         }
         // fenêtre étroite (vidéo verticale) : la barre de lecture passe au-dessus des boutons
-        bar := Seek { x: root.tight ? 17 * T.u : 254 * T.u + root.lead; y: (root.tight ? 25 * T.u : foot.height / 2) - self.height / 2; width: root.width - self.x - (root.tight ? 17 * T.u : root.compact ? 62 * T.u : 428 * T.u - foot.gap); marks: root.marks; value: root.position; audio: root.audio; phase: root.phase; levels: root.levels; wave: root.seek-wave; live: root.has-media && !root.failed; moved(v) => { root.seek(v); } }
+        bar := Seek { x: root.tight ? 17 * T.u : 254 * T.u + root.lead; y: (root.tight ? 25 * T.u : foot.height / 2) - self.height / 2; width: root.width - self.x - (root.tight ? 17 * T.u : root.compact ? 62 * T.u : 428 * T.u - foot.gap); marks: root.marks; value: root.position; audio: root.audio; levels: root.levels; live: root.has-media && !root.failed; moved(v) => { root.seek(v); } }
     }
     if root.flat: SongBar {
         cover: root.cover; ground: root.ground; song: root.song; artist: root.artist; now: root.failed ? "" : root.now; playing: root.playing; near: root.bars; prev-on: root.has-prev; next-on: root.has-next; levels: root.levels; value: root.position;
-        told: root.failed ? (T.fr ? "Lecture impossible" : "Can't be played") : !root.noted ? "" : root.note != "" ? root.note : "Volume " + round(root.level * 100) + " %";
+        told: root.failed ? (T.fr ? "Lecture impossible" : "Can't be played") : !root.noted ? "" : root.note != "" ? root.note : root.sign > 0 ? "" : "Volume " + round(root.level * 100) + " %";
         prev => { root.prev(); } next => { root.next(); } play => { root.play(); } seek(v) => { root.seek(v); } back => { root.small(); } quit => { root.quit(); } wheel(x, y) => { root.wheel(x, y); }
     }
     property <bool> peeking: bar.hovering;

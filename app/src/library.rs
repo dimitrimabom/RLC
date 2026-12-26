@@ -2,7 +2,7 @@
 use crate::{natural, net::url, store, vlc::Vlc, AUDIO, VIDEO};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::os::windows::fs::MetadataExt;
+use crate::sys::{self, SEP};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -39,9 +39,9 @@ pub struct Data {
 pub struct Library { data: Mutex<Data>, pub stamp: AtomicU64, pub scanning: AtomicBool, again: AtomicBool, dirty: AtomicBool, pub busy: AtomicBool, pub new: bool }
 
 pub fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
-pub fn base(p: &str) -> String { if url(p) { return crate::net::name(p) } let t = p.trim_end_matches('\\'); t.rsplit('\\').next().filter(|s| !s.is_empty()).unwrap_or(t).to_string() }
+pub fn base(p: &str) -> String { if url(p) { return crate::net::name(p) } let t = p.trim_end_matches(SEP); t.rsplit(SEP).next().filter(|s| !s.is_empty()).unwrap_or(t).to_string() }
 pub fn parent(p: &str) -> String { if url(p) { return crate::net::host(p) } Path::new(p).parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()) }
-fn head(d: &str) -> String { format!("{}\\", d.trim_end_matches('\\')) }
+fn head(d: &str) -> String { format!("{}{SEP}", d.trim_end_matches(SEP)) }
 pub fn inside(p: &str, d: &str) -> bool { p == d || p.starts_with(&head(d)) }
 /// Playlist des favoris, comme dans Pylon : une playlist ordinaire, à ce nom.
 pub const FAVS: &str = "Favorites";
@@ -135,7 +135,7 @@ impl Library {
         let (roots, files) = { let d = self.read(); (d.folders.clone(), d.files.clone()) };
         let (mut found, mut lost): (Vec<(String, std::fs::Metadata)>, Vec<String>) = (vec![], vec![]);
         let mut todo: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
-        let hidden = |m: &std::fs::Metadata, n: &str| n.starts_with('.') || m.file_attributes() & 6 != 0;
+        let hidden = |m: &std::fs::Metadata, n: &str| n.starts_with('.') || sys::hidden(m);
         while let Some(dir) = todo.pop() {
             let Ok(l) = std::fs::read_dir(&dir) else { lost.push(dir.to_string_lossy().into_owned()); continue };      // disque débranché : on garde ce qu'on en sait
             for e in l.flatten() {
@@ -152,7 +152,7 @@ impl Library {
             d.media.retain(|p, m| m.out || seen.contains(p) || lost.iter().any(|l| inside(p, l)));
             for (p, m) in &found {
                 let e = d.media.entry(p.clone()).or_default();
-                let (size, time) = (m.len(), m.last_write_time() as i64 / 10_000_000 - 11_644_473_600);
+                let (size, time) = (m.len(), sys::changed(m));
                 if e.size != size || e.mtime != time { if e.size != 0 { e.read = false } e.size = size; e.mtime = time }
                 if e.added == 0 { e.added = t }
                 (e.name, e.dir, e.audio, e.out) = (base(p), parent(p), crate::is(Path::new(p), &AUDIO), false);
@@ -167,7 +167,7 @@ impl Library {
             while self.busy.load(SeqCst) { if self.again.load(SeqCst) { return } std::thread::sleep(std::time::Duration::from_millis(400)) }     // une vidéo joue : elle passe d'abord
             if self.again.load(SeqCst) { return }
             // fichier resté en ligne (OneDrive) : le lire le ferait télécharger
-            if std::fs::metadata(&p).map_or(true, |m| m.file_attributes() & 0x401000 != 0) { continue }
+            if std::fs::metadata(&p).map_or(true, |m| sys::away(&m)) { continue }
             let i = vlc.probe(&p, audio);
             let to = thumb_of(&p);
             let image = i.image.is_some_and(|m| m.save_with_format(&to, image::ImageFormat::Jpeg).is_ok());
@@ -252,7 +252,7 @@ impl View<'_> {
     /// Sous-dossiers puis fichiers d'un dossier.
     fn tree(&self, f: &str, kind: &str, sort: &str) -> Vec<Item> {
         let (h, audio, mut subs, mut own) = (head(f), kind == "sdir", BTreeSet::new(), vec![]);
-        for (p, m) in self.under(f).filter(|(_, m)| m.audio == audio) { match p[h.len()..].split_once('\\') { Some((s, _)) => { subs.insert(format!("{h}{s}")); } None => own.push((p, m)) } }
+        for (p, m) in self.under(f).filter(|(_, m)| m.audio == audio) { match p[h.len()..].split_once(SEP) { Some((s, _)) => { subs.insert(format!("{h}{s}")); } None => own.push((p, m)) } }
         self.sorted(subs.iter(), sort).iter().map(|s| self.folder(s, kind)).chain(self.files(order(own, sort))).collect()
     }
     fn sorted<'b>(&self, l: impl Iterator<Item = &'b String>, sort: &str) -> Vec<String> { let mut v: Vec<String> = l.cloned().collect(); v.sort_by_cached_key(|p| natural(&base(p))); if sort == "title-" { v.reverse() } v }
@@ -354,7 +354,7 @@ impl View<'_> {
                 let top = self.d.folders.iter().filter(|f| inside(v, f)).min_by_key(|f| f.len()).cloned().unwrap_or(v.into());
                 t.push(format!("{k}:{top}"));
                 let mut at = top.clone();
-                for s in v[top.len()..].split('\\').filter(|s| !s.is_empty()) { at = format!("{}{s}", head(&at)); t.push(format!("{k}:{at}")) }
+                for s in v[top.len()..].split(SEP).filter(|s| !s.is_empty()) { at = format!("{}{s}", head(&at)); t.push(format!("{k}:{at}")) }
             }
             _ => { if matches!(k, "album" | "artist" | "genre") { t.push(format!("{k}s")) } if t[0] != place { t.push(place.into()) } }
         }
@@ -365,7 +365,7 @@ const PARTS: [(&str, &str, &str); 6] = [("continue", "Reprendre", "Continue watc
     ("lists", "Playlists les plus ouvertes", "Frequently visited playlists"), ("artists", "Artistes les plus écoutés", "Frequently listened artists")];
 pub fn brief(ms: i64) -> String { let s = (ms + 500) / 1000; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]      // les chemins de ces essais sont ceux de Windows
 mod tests {
     use super::*;
     #[test]

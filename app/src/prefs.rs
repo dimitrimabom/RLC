@@ -8,7 +8,7 @@ const PAGES: [(&str, &str, &str, &str); 9] = [("general", "Général", "General"
     ("playback", "Lecture", "Playback", "playback"), ("video", "Vidéo", "Video", "video"), ("audio", "Audio", "Audio", "audio"), ("subs", "Sous-titres", "Subtitles", "subtitles"), ("library", "Bibliothèque", "Library", "folder")];
 const LANGS: [(&str, &str, &str, &str); 9] = [("", "Celle du fichier", "The file's own", ""), ("fr", "Français", "French", "fre,fra,fr"), ("en", "Anglais", "English", "eng,en"), ("es", "Espagnol", "Spanish", "spa,es"), ("de", "Allemand", "German", "ger,deu,de"), ("it", "Italien", "Italian", "ita,it"), ("pt", "Portugais", "Portuguese", "por,pt"), ("ja", "Japonais", "Japanese", "jpn,ja"), ("ar", "Arabe", "Arabic", "ara,ar")];
 /// Ce que VLC ne lit qu'à son démarrage.
-const ENGINE: [&str; 5] = ["hwdec", "deint", "audLang", "subLang", "subsOn"];
+const ENGINE: [&str; 6] = ["sameVol", "hwdec", "deint", "audLang", "subLang", "subsOn"];
 fn row(kind: &str, id: &str, text: &str) -> Row { Row { kind: kind.into(), id: id.into(), text: text.into(), ..Default::default() } }
 
 impl App {
@@ -16,7 +16,7 @@ impl App {
     /// Langue et couleur du thème, sur toute l'interface.
     pub fn dress(self: &Rc<Self>) {
         let ui = self.ui();
-        let fr = match self.set.text("language").as_str() { "fr" => true, "en" => false, _ => unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x0c } };
+        let fr = match self.set.text("language").as_str() { "fr" => true, "en" => false, _ => crate::sys::french() };
         self.fr.set(fr);
         let (t, a) = (ui.global::<T>(), self.accent());
         t.set_fr(fr);
@@ -80,12 +80,13 @@ impl App {
         match page {
             "general" => {
                 let mut l = vec![head("Apparence", "Appearance"), pick("language", "Langue", "Language"), row("accents", "", self.l("Couleur du thème", "Accent color")),
-                    head("Démarrage", "Startup"), flip("rememberWindow", "Retrouver la fenêtre comme je l'ai laissée", "Remember the window size and position"), flip("startFull", "Ouvrir les vidéos en plein écran", "Open videos in full screen"), flip("onTop", "Garder RLC devant les autres fenêtres", "Keep RLC on top of other windows")];
+                    head("Démarrage", "Startup"), flip("rememberWindow", "Retrouver la taille de la fenêtre", "Remember the window size"), flip("startFull", "Ouvrir les vidéos en plein écran", "Open videos in full screen"), flip("onTop", "Garder RLC devant les autres fenêtres", "Keep RLC on top of other windows")];
                 if pylon::there() { l.extend([head("Pylon", "Pylon"), note("Dossiers, positions, playlists, signets et réglages. Rien n'est changé dans Pylon.", "Folders, positions, playlists, bookmarks and settings. Nothing is changed in Pylon."), row("gap", "", ""), button("import", "Reprendre mes données de Pylon", "Take over my Pylon data")]) }
                 l.extend([row("gap", "", ""), button("hello", "Revoir l'écran de bienvenue", "Show the welcome screen again")]);
                 l.extend([head("Mises à jour", "Updates"), flip("updates", "Regarder sur GitHub au démarrage", "Check GitHub at startup"), button("look", "Rechercher une mise à jour", "Check for updates")]);
                 if let Some((v, _)) = &*self.news.found.borrow() { l.extend([row("note", "", &format!("RLC {v} {}", self.l("est disponible", "is available"))), button("page", "Ouvrir la page de téléchargement", "Open the download page")]) }
                 l.extend([head("À propos", "About"), row("note", "", &format!("RLC {}, {}", env!("CARGO_PKG_VERSION"), self.l("lecture assurée par VLC (libVLC 3)", "playback by VLC (libVLC 3)"))), note("Le moteur vient de VideoLAN. Licences : dossier « licenses » de RLC.", "The engine comes from VideoLAN. Licenses: RLC's “licenses” folder.")]);
+                if crate::crash::report().exists() { l.extend([head("Dernier plantage", "Last crash"), note("Le rapport reste sur cet ordinateur. Joins-le si tu signales un problème.", "The report stays on this computer. Attach it when you report a problem."), row("gap", "", ""), button("crash", "Ouvrir le rapport", "Open the report")]) }
                 l
             }
             "interface" => vec![head("Lecteur", "Player"), slide("hideAfter", "Masquer les barres en plein écran après", "Hide the bars in full screen after", " s"), flip("titleFile", "Afficher le nom du fichier en haut", "Show the file name at the top")],
@@ -103,7 +104,7 @@ impl App {
                 head("Enchaînement", "Order"), pick("after", "À la fin d'un fichier", "When a file ends"), flip("repeat", "Répéter la liste", "Repeat the list"), flip("keepAwake", "Empêcher la mise en veille pendant une vidéo", "Keep the screen on during a video")],
             "video" => vec![head("Décodage", "Decoding"), pick("hwdec", "Accélération par la carte graphique", "Hardware acceleration"), pick("deint", "Désentrelacer", "Deinterlace"),
                 head("Couleurs", "Colors"), slide("hue", "Teinte", "Hue", "°"), slide("bri", "Luminosité", "Brightness", ""), slide("con", "Contraste", "Contrast", ""), slide("sat", "Saturation", "Saturation", ""), slide("gam", "Gamma", "Gamma", ""), row("gap", "", ""), button("picreset", "Remettre l'image d'origine", "Reset the picture")],
-            "audio" => vec![head("Volume", "Volume"), pick("startVol", "Volume au démarrage", "Volume at startup"), pick("volMax", "Volume maximum", "Maximum volume"), head("Son", "Sound"), pick("audLang", "Langue préférée", "Preferred language"), pick("stereo", "Mode stéréo", "Stereo mode"), pick("eq", "Égaliseur", "Equalizer")],
+            "audio" => vec![head("Volume", "Volume"), pick("startVol", "Volume au démarrage", "Volume at startup"), pick("volMax", "Volume maximum", "Maximum volume"), flip("sameVol", "Même volume d'un fichier à l'autre", "Same volume from one file to the next"), head("Son", "Sound"), pick("audLang", "Langue préférée", "Preferred language"), pick("stereo", "Mode stéréo", "Stereo mode"), pick("eq", "Égaliseur", "Equalizer")],
             "subs" => vec![head("Chargement", "Loading"), flip("subsOn", "Charger les sous-titres posés à côté de la vidéo", "Load subtitles found next to the video"), pick("subLang", "Langue préférée", "Preferred language"),
                 head("Apparence", "Appearance"), pick("subColor", "Couleur du texte", "Text color"), slide("subSize", "Taille", "Size", " %"), slide("subOutline", "Contour", "Outline", " px"), slide("subOffset", "Décalage vertical", "Vertical offset", " px"), slide("subBg", "Opacité du fond", "Background opacity", " %"), flip("subBold", "Gras", "Bold")],
             _ => {
@@ -161,6 +162,7 @@ impl App {
             ("unkey", _) => { self.catching.borrow_mut().clear(); self.set.set(&format!("key:{id}"), "none"); self.keep() }
             (_, "keysreset") => self.keys_reset(),
             (_, "look") => self.look(true),
+            (_, "crash") => crate::net::browse(&crate::crash::report().to_string_lossy()),
             (_, "page") => if let Some((_, u)) = &*self.news.found.borrow() { crate::net::browse(u) },
             (_, "hello") => return self.hello(),
             (_, "forget") => { self.shelf.lib.forget(); self.shelf.lib.save(); self.show_shelf(); self.toast(self.l("Historique effacé", "History cleared")) }
@@ -189,6 +191,7 @@ impl App {
     pub fn engine_options(s: &store::Store) -> Vec<String> {
         let mut o = panel::sub_options(s);
         let v = s.text("hwdec"); if !v.is_empty() { o.push(format!("--avcodec-hw={v}")) }
+        if s.on("sameVol") { o.extend(["--audio-filter=normvol:gain", "--gain-value=2.5"].map(String::from)) }      // baisse ce qui est fort, puis remonte l'ensemble
         let v = s.text("deint"); if !v.is_empty() { o.push(format!("--deinterlace={v}")) }
         for (id, k) in [("audLang", "audio"), ("subLang", "sub")] { let v = s.text(id); if let Some(l) = LANGS.iter().find(|l| l.0 == v && !v.is_empty()) { o.push(format!("--{k}-language={}", l.3)) } }
         if !s.on("subsOn") { o.push("--no-sub-autodetect-file".into()) }

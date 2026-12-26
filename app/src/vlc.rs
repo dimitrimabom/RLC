@@ -1,13 +1,12 @@
 //! Liaison directe avec libVLC 3 (chargée au lancement).
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use windows::core::{HSTRING, PCSTR};
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::LibraryLoader::*;
+use crate::sys::{Lib, SEP};
 
 pub type P = *mut c_void;
 macro_rules! vlc { ($($n:ident = $s:literal ($($t:ty),*) $(-> $r:ty)?;)*) => {
+    #[cfg_attr(not(windows), allow(dead_code))]
     struct Api { $($n: unsafe extern "C" fn($($t),*) $(-> $r)?,)* }
-    impl Api { unsafe fn load(m: HMODULE) -> Option<Self> { Some(Api { $($n: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "C" fn($($t),*) $(-> $r)?>(GetProcAddress(m, PCSTR(concat!($s, "\0").as_ptr()))?),)* }) } }
+    impl Api { unsafe fn load(m: &Lib) -> Option<Self> { Some(Api { $($n: std::mem::transmute::<*const (), unsafe extern "C" fn($($t),*) $(-> $r)?>(m.get(concat!($s, "\0"))?),)* }) } }
 }}
 vlc! {
     new = "libvlc_new" (c_int, *const *const c_char) -> P;
@@ -101,6 +100,36 @@ unsafe extern "C" fn setup(op: *mut P, chroma: *mut c_char, w: *mut u32, h: *mut
 unsafe extern "C" fn lock(op: P, planes: *mut P) -> P { *planes = (*(op as *mut Shot)).buf.as_mut_ptr() as P; std::ptr::null_mut() }
 unsafe extern "C" fn unlock(_: P, _: P, _: *const P) {}
 unsafe extern "C" fn display(op: P, _: P) { (*(op as *mut Shot)).n.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
+/// Sous Linux, l'image du lecteur est remise à l'interface, dans sa taille d'origine ou celle de l'écran.
+#[cfg(not(windows))]
+mod live {
+    use super::*;
+    use slint::{Rgba8Pixel, SharedPixelBuffer};
+    #[derive(Default)]
+    pub struct Live { size: (u32, u32), now: Option<SharedPixelBuffer<Rgba8Pixel>> }
+    pub unsafe extern "C" fn setup(op: *mut P, chroma: *mut c_char, w: *mut u32, h: *mut u32, pitch: *mut u32, lines: *mut u32) -> u32 {
+        let s = &mut *(*op as *mut Live);
+        let (mw, mh) = crate::stage::limit();
+        let (mw, mh) = if *h > *w { (mh, mw) } else { (mw, mh) };
+        let k = (mw as f64 / (*w).max(1) as f64).min(mh as f64 / (*h).max(1) as f64).min(1.0);
+        s.size = (((*w as f64 * k) as u32).max(16) & !7, ((*h as f64 * k) as u32).max(16) & !1);
+        std::ptr::copy_nonoverlapping(c"RV32".as_ptr(), chroma, 4);       // la seule conversion que VLC fasse vite
+        (*w, *h, *pitch, *lines) = (s.size.0, s.size.1, s.size.0 * 4, s.size.1);
+        1
+    }
+    pub unsafe extern "C" fn lock(op: P, planes: *mut P) -> P {
+        let s = &mut *(op as *mut Live);
+        let mut b = SharedPixelBuffer::new(s.size.0, s.size.1);
+        *planes = b.make_mut_bytes().as_mut_ptr() as P;
+        s.now = Some(b);
+        std::ptr::null_mut()
+    }
+    pub unsafe extern "C" fn display(op: P, _: P) { if let Some(mut b) = (*(op as *mut Live)).now.take() {
+        // VLC range bleu, vert, rouge ; l'interface attend rouge, vert, bleu, et une image opaque
+        for p in b.make_mut_bytes().chunks_exact_mut(4) { let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]); p.copy_from_slice(&((v & 0xff00) | (v & 0xff) << 16 | (v >> 16 & 0xff) | 0xff00_0000).to_le_bytes()) }
+        crate::stage::frame(b)
+    } }
+}
 #[derive(Default)]
 pub struct Info { pub dur: i64, pub tags: [String; 4], pub track: u32, pub image: Option<image::RgbImage> }
 
@@ -112,14 +141,14 @@ pub struct Info { pub dur: i64, pub tags: [String; 4], pub track: u32, pub image
 unsafe fn text(s: *const c_char) -> String { if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() } }
 fn c(s: &str) -> CString { CString::new(s).unwrap_or_default() }
 /// Adresse file:/// d'un fichier, pour les sous-titres ajoutés.
-fn uri(path: &str) -> CString {
-    let mut s = String::from(if path.starts_with(r"\\") { "file:" } else { "file:///" });
-    for b in path.replace('\\', "/").bytes() { if b.is_ascii_alphanumeric() || b"/:-_.~".contains(&b) { s.push(b as char) } else { s += &format!("%{b:02X}") } }
+pub fn uri(path: &str) -> CString {
+    let mut s = String::from(if path.starts_with(r"\\") { "file:" } else if path.starts_with('/') { "file://" } else { "file:///" });
+    for b in (if cfg!(windows) { path.replace('\\', "/") } else { path.into() }).bytes() { if b.is_ascii_alphanumeric() || b"/:-_.~".contains(&b) { s.push(b as char) } else { s += &format!("%{b:02X}") } }
     c(&s)
 }
 /// Chemin d'une adresse file:///.
-fn file_of(u: &str) -> Option<String> {
-    let t = u.strip_prefix("file:///")?.as_bytes();
+pub fn file_of(u: &str) -> Option<String> {
+    let t = u.strip_prefix(if cfg!(windows) { "file:///" } else { "file://" })?.as_bytes();
     let (mut out, mut i) = (vec![], 0);
     while i < t.len() {
         match (t[i], t.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok())) { (b'%', Some(b)) => { out.push(b); i += 3 } (b, _) => { out.push(b); i += 1 } }
@@ -137,18 +166,12 @@ pub struct Vlc { api: Api, inst: P, mp: P, media: std::cell::Cell<P> }
 unsafe impl Send for Vlc {}
 unsafe impl Sync for Vlc {}
 
-fn dossier() -> Option<std::path::PathBuf> {
-    let here = std::env::current_exe().ok()?.parent()?.join("vlc");
-    let pf = std::env::var_os("ProgramFiles").map(|p| std::path::PathBuf::from(p).join(r"VideoLAN\VLC"));
-    [Some(here), pf].into_iter().flatten().find(|d| d.join("libvlc.dll").exists())
-}
-
 impl Vlc {
     pub fn new(no_audio: bool, more: &[String]) -> Option<Vlc> {
         unsafe {
-            let m = LoadLibraryExW(&HSTRING::from(dossier()?.join("libvlc.dll").as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH).ok()?;
-            let api = Api::load(m)?;
-            let mut o = vec!["--ignore-config", "--no-video-title-show", "--avcodec-hw=any", "--no-osd", "--quiet"];
+            let m = Lib::open()?;
+            let api = Api::load(&m)?;
+            let mut o = vec!["--ignore-config", "--no-video-title-show", if cfg!(windows) { "--avcodec-hw=any" } else { "--avcodec-hw=none" }, "--no-osd", "--quiet"];
             if no_audio { o.push("--no-audio") }
             let o: Vec<CString> = o.into_iter().chain(more.iter().map(String::as_str)).map(c).collect();
             let a: Vec<_> = o.iter().map(|s| s.as_ptr()).collect();
@@ -162,8 +185,14 @@ impl Vlc {
     }
     unsafe fn media(&self, path: &str) -> P {
         if crate::net::url(path) { return CString::new(path).map_or(std::ptr::null_mut(), |c| (self.api.location)(self.inst, c.as_ptr())) }
-        CString::new(path.replace('/', "\\")).map_or(std::ptr::null_mut(), |c| (self.api.media)(self.inst, c.as_ptr()))
+        CString::new(if cfg!(windows) { path.replace('/', "\\") } else { path.into() }).map_or(std::ptr::null_mut(), |c| (self.api.media)(self.inst, c.as_ptr()))
     }
+    #[cfg(not(windows))]
+    pub fn hwnd(&self, _: isize) {
+        let op = Box::into_raw(Box::<live::Live>::default()) as P;      // vit autant que le lecteur
+        unsafe { (self.api.frames)(self.mp, live::lock, unlock, live::display, op); (self.api.frame_format)(self.mp, live::setup, std::ptr::null_mut()); }
+    }
+    #[cfg(windows)]
     pub fn hwnd(&self, h: isize) { unsafe { (self.api.set_hwnd)(self.mp, h as P) } }
     pub fn open(&self, path: &str, from_ms: i64) -> bool {
         unsafe {
@@ -331,7 +360,7 @@ impl Vlc {
             if (self.api.parse)(m, 2, 6000) == 0 { for _ in 0..320 { if (self.api.parsed)(m) != 0 { break } std::thread::sleep(std::time::Duration::from_millis(20)) } }
             let mut i = Info { dur: (self.api.duration)(m).max(0), tags: [0, 1, 4, 2].map(|k| self.tag(m, k)), track: self.tag(m, 5).chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0), image: None };
             if audio { i.image = file_of(&self.tag(m, 15)).and_then(|p| image::open(p).ok()).map(|p| p.thumbnail(400, 400).to_rgb8()) }
-            if i.tags[0] == path.rsplit('\\').next().unwrap_or("") { i.tags[0].clear() }        // sans titre, VLC donne le nom du fichier
+            if i.tags[0] == path.rsplit(SEP).next().unwrap_or("") { i.tags[0].clear() }        // sans titre, VLC donne le nom du fichier
             (self.api.drop_media)(m);
             if !audio { i.image = self.frame(path, if i.dur > 4000 { (i.dur / 10).clamp(1000, 60_000) } else { 0 }) }
             i
@@ -362,7 +391,7 @@ impl Vlc {
         image::RgbImage::from_raw(shot.w, shot.h, px)
     }
     /// Volume réel du fichier en `n` hauteurs de 0 à 1. Bloquant : à appeler hors du fil de l'interface.
-    pub fn waveform(&self, path: &str, n: usize, stop: impl Fn() -> bool) -> Option<Vec<f32>> {
+    pub fn waveform(&self, path: &str, n: usize, stop: impl Fn() -> bool) -> Option<(Vec<f32>, Vec<[f32; 2]>)> {
         let out = std::env::temp_dir().join(format!("rlc-{}-{:p}.wav", std::process::id(), &path));
         let o = CString::new(format!(":sout=#transcode{{vcodec=none,acodec=s16l,channels=1,samplerate=4000}}:std{{access=file,mux=wav,dst='{}'}}", out.display())).ok()?;
         unsafe {
@@ -387,6 +416,6 @@ impl Vlc {
         let k = s.len() / n;
         let v: Vec<f32> = (0..n).map(|i| (s[i * k..(i + 1) * k].iter().map(|x| x * x).sum::<f32>() / k as f32).sqrt()).collect();
         let top = v.iter().cloned().fold(1.0, f32::max);
-        Some(v.iter().map(|x| x / top).collect())
+        Some((v.iter().map(|x| x / top).collect(), crate::pulse::analyse(&s, 4000.0)))
     }
 }

@@ -1,7 +1,8 @@
 //! RLC : le lecteur et sa fenêtre. VLC dessine l'image, l'interface est posée dessus.
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod art;
 mod convert;
+mod crash;
 mod library;
 mod more;
 mod keys;
@@ -9,10 +10,17 @@ mod net;
 mod peek;
 mod panel;
 mod pics;
+mod pulse;
 mod prefs;
+#[cfg(windows)]
 mod pylon;
+#[cfg(not(windows))]      // Pylon n'existait que pour Windows
+mod pylon { pub fn there() -> bool { false } pub fn import(_: &crate::library::Library, _: &crate::store::Store) -> (usize, usize, usize, usize) { (0, 0, 0, 0) } }
 mod shelf;
+#[cfg_attr(not(windows), path = "stage_linux.rs")]
 mod stage;
+#[cfg_attr(not(windows), path = "sys_linux.rs")]
+mod sys;
 mod store;
 mod vlc;
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -25,8 +33,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+pub use sys::{ask, hwnd};
 use vlc::{Kind, State, Vlc};
-use windows::Win32::System::Power::*;
 slint::include_modules!();
 
 const VIDEO: [&str; 22] = ["mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "mpg", "mpeg", "ts", "m2ts", "mts", "3gp", "ogv", "vob", "asf", "divx", "f4v", "mxf", "rmvb", "rm"];
@@ -48,10 +56,13 @@ fn natural(s: &str) -> Vec<(u64, String)> {
     }
     out
 }
-type Place = (slint::PhysicalPosition, slint::PhysicalSize, bool);
+thread_local! { static HERE: RefCell<Option<Rc<App>>> = const { RefCell::new(None) }; }
+/// Halo de la musique en cours : mesures du son, dessins préparés, horloge.
+#[derive(Default)]
+struct Halo { beats: RefCell<Vec<[f32; 2]>>, rings: RefCell<Vec<Image>>, clock: RefCell<pulse::Clock>, now: Cell<[f32; 2]>, turn: Cell<f32>, timer: Timer }
 
 struct App {
-    ui: slint::Weak<Main>, engine: RefCell<Option<Arc<Vlc>>>, loading: Cell<Option<JoinHandle<Option<Vlc>>>>, quiet: bool, window: Cell<Option<Place>>,
+    ui: slint::Weak<Main>, engine: RefCell<Option<Arc<Vlc>>>, loading: Cell<Option<JoinHandle<Option<Vlc>>>>, quiet: bool, window: Cell<Option<stage::Spot>>,
     file: RefCell<Option<PathBuf>>, list: RefCell<Vec<PathBuf>>, job: Arc<AtomicU64>,
     level: Cell<f32>, before: Cell<f32>, sent: Cell<i32>,
     awake: Cell<Instant>, art: Cell<bool>, over: Cell<bool>,
@@ -61,9 +72,10 @@ struct App {
     fr: Cell<bool>, set: store::Store, rows: Rc<VecModel<Row>>, unfolded: RefCell<String>, eq_names: RefCell<Vec<String>>,
     lengths: Arc<Mutex<HashMap<PathBuf, i64>>>, busy: Arc<AtomicBool>, shuffled: RefCell<Option<Vec<PathBuf>>>,
     added: RefCell<Vec<(i32, String)>>, waiting: RefCell<Vec<String>>, known: RefCell<Vec<i32>>, slaves: RefCell<Vec<PathBuf>>,
-    sleep: Cell<Option<Instant>>, sleep_pick: Cell<u64>, fresh: Cell<bool>, again: Cell<Option<(i32, i32, bool)>>, beat: Cell<u32>, small: Cell<Option<Place>>,
+    sleep: Cell<Option<Instant>>, sleep_pick: Cell<u64>, fresh: Cell<bool>, again: Cell<Option<(i32, i32, bool)>>, beat: Cell<u32>, small: Cell<Option<stage::Spot>>,
     peek: peek::Peek, catching: RefCell<String>, news: net::News,
     more: more::More, shelf: shelf::Shelf, about: RefCell<String>, page: RefCell<(String, String)>, test: bool, saved: Cell<Instant>, resume: Cell<i64>, offered: Cell<Instant>, hold: Cell<bool>,
+    halo: Halo,
 }
 impl App {
     fn ui(&self) -> Main { self.ui.unwrap() }
@@ -71,8 +83,7 @@ impl App {
     fn vlc(&self) -> Arc<Vlc> {
         if let Some(v) = &*self.engine.borrow() { return v.clone() }
         let Some(v) = self.loading.take().map_or_else(|| Vlc::new(self.quiet, &App::engine_options(&self.set)), |t| t.join().ok().flatten()) else {
-            use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
-            unsafe { MessageBoxW(None, w!("VLC 3 (64 bits) est introuvable sur ce PC. RLC en a besoin pour lire les fichiers."), w!("RLC"), MB_ICONERROR) };
+            sys::no_engine();
             std::process::exit(1)
         };
         v.hwnd(stage::video());
@@ -177,6 +188,8 @@ impl App {
         ui.set_total(clock(0).into());
         ui.set_audio(audio);
         ui.set_levels(ModelRc::default());
+        self.halo.beats.borrow_mut().clear(); self.halo.rings.borrow_mut().clear(); self.halo.clock.borrow_mut().stop();
+        ui.set_ring(Image::default()); ui.set_glow(Image::default()); ui.set_pictured(false);
         ui.set_peek_pic(Image::default());
         ui.set_has_media(true);
         ui.set_video_shown(false);
@@ -198,10 +211,23 @@ impl App {
         self.refresh();
         if ok && !audio && self.set.on("startFull") && !ui.get_full() && !ui.get_mini() && !ui.get_lib_open() { self.fullscreen() }
         let id = self.job.fetch_add(1, SeqCst) + 1;
+        if audio && ok {
+            let (job, weak, name) = (self.job.clone(), self.ui.clone(), self.label(&p));
+            std::thread::spawn(move || {
+                let rings = pulse::rings(&name);
+                let Some(light) = rings.first().and_then(|b| image::RgbaImage::from_raw(b.width(), b.height(), b.as_bytes().to_vec())).map(|i| pulse::glow(&i, 2.2).0) else { return };
+                let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { HERE.with(|h| if let Some(a) = &*h.borrow() {
+                    let l: Vec<Image> = rings.into_iter().map(Image::from_rgba8_premultiplied).collect();
+                    ui.set_ring(l[0].clone());
+                    *a.halo.rings.borrow_mut() = l;
+                    if !ui.get_pictured() { ui.set_glow(Image::from_rgba8_premultiplied(light)) }
+                }) });
+            });
+        }
         if audio && ok && !web {
             let (vlc, job, weak) = (self.vlc().clone(), self.job.clone(), self.ui.clone());
             std::thread::spawn(move || if let Some(v) = vlc.waveform(&p.to_string_lossy(), 512, || job.load(SeqCst) != id) {
-                let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { ui.set_levels(ModelRc::new(VecModel::from(v))) });
+                let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { ui.set_levels(ModelRc::new(VecModel::from(v.0))); HERE.with(|h| if let Some(a) = &*h.borrow() { *a.halo.beats.borrow_mut() = v.1 }) });
             });
         }
         self.wake();
@@ -241,6 +267,16 @@ impl App {
         *self.known.borrow_mut() = v.tracks(Kind::Subs).iter().map(|t| t.0).collect();
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if v.add_subs(&p.to_string_lossy()) { self.slaves.borrow_mut().push(p.into()); self.say(&format!("{} {name}", self.l("Sous-titres :", "Subtitles:"))); self.waiting.borrow_mut().push(name) }
+    }
+    /// Signe de lecture (1) ou de pause (2) dans l'image.
+    fn sign(&self, n: i32) {
+        let ui = self.ui();
+        if ui.get_lib_open() { return }
+        ui.set_note("".into());
+        ui.set_sign(n);
+        ui.set_noted(true);
+        let w = self.ui.clone();
+        self.note.start(TimerMode::SingleShot, Duration::from_millis(900), move || { w.unwrap().set_noted(false) });
     }
     /// Message sur l'image, à la place de celui du volume.
     fn say(&self, t: &str) {
@@ -300,23 +336,19 @@ impl App {
         if on && ui.get_lib_open() { self.library(false) }
         ui.set_panel_open(false);
         if on {
-            let big = w.is_maximized();
-            if big { w.set_maximized(false) }
-            self.small.set(Some((w.position(), w.size(), big)));
+            self.small.set(Some(stage::spot()));
             ui.set_mini(true);
             self.on_top();
             ui.set_bars(false);
             let (k, area) = (w.scale_factor(), stage::desk());
             self.fit(Some((area.2 - (20.0 * k) as i32, area.3 - (20.0 * k) as i32)));
             stage::drag(true);
-        } else if let Some((p, s, big)) = self.small.take() {
+        } else if let Some(s) = self.small.take() {
             ui.set_mini(false);
             stage::ratio(0.0); stage::flat(0, [[0; 4]; 3]); stage::drag(false);
             ui.set_bars(true);
             self.on_top();
-            w.set_size(s);
-            w.set_position(p);
-            if big { w.set_maximized(true) }
+            stage::glide(s, false);
         }
         self.grips()
     }
@@ -333,9 +365,8 @@ impl App {
             let px = |n: f32| (n * k * ui.global::<T>().get_u()).round() as i32;
             stage::ratio(4.0);
             stage::flat(px(112.0), [[px(122.0), px(262.0), px(36.0), px(70.0)], [-px(80.0), -px(2.0), px(2.0), px(36.0)], [px(126.0), -px(12.0), px(72.0), px(104.0)]]);
-            w.set_size(slint::PhysicalSize::new(px(460.0) as u32, px(112.0) as u32));
-            w.set_position(slint::PhysicalPosition::new((right - px(460.0)).max(area.0), (low - px(112.0)).max(area.1)));
-            return
+            let (x, y) = ((right - px(460.0)).max(area.0), (low - px(112.0)).max(area.1));
+            return stage::glide(stage::Spot { at: [x, y, x + px(460.0), y + px(112.0)], big: false }, true)
         }
         let was_flat = self.mini_ratio.get() < 0.0;
         let r = if ui.get_pic_ratio() <= 0.0 { 16.0 / 9.0 } else { ui.get_pic_ratio().clamp(0.3, 4.0) };
@@ -350,8 +381,8 @@ impl App {
         let wide = (room * r).sqrt().max(300.0 * k).min((area.3 - area.1) as f32 * 0.75 * r);
         let s = slint::PhysicalSize::new(wide.round() as u32, (wide / r).round() as u32);
         stage::ratio(r);
-        w.set_size(s);
-        w.set_position(slint::PhysicalPosition::new((right - s.width as i32).max(area.0), (low - s.height as i32).max(area.1)));
+        let (x, y) = ((right - s.width as i32).max(area.0), (low - s.height as i32).max(area.1));
+        stage::glide(stage::Spot { at: [x, y, x + s.width as i32, y + s.height as i32], big: false }, true);
         self.grips()
     }
     /// Tailles des barres, pour la fenêtre vidéo et pour déplacer la nôtre.
@@ -372,7 +403,7 @@ impl App {
     }
     fn play(self: &Rc<Self>) {
         if self.file.borrow().is_none() { return self.pick() }
-        match self.vlc().state() { State::Playing => self.vlc().pause(true), State::Paused => self.vlc().pause(false), State::Ended | State::Idle => { self.over.set(false); self.vlc().stop(); self.vlc().play() } _ => {} }
+        match self.vlc().state() { State::Playing => { self.vlc().pause(true); self.sign(2) } State::Paused => { self.vlc().pause(false); self.sign(1) } State::Ended | State::Idle => { self.sign(1); self.over.set(false); self.vlc().stop(); self.vlc().play() } _ => {} }
         self.tick();
     }
     fn seek(&self, ms: i64) {
@@ -436,7 +467,9 @@ impl App {
         let set = |id: &str| { let t = self.set.text(id); let (a, b) = t.split_once(':')?; Some(a.parse::<f32>().ok()? / b.parse::<f32>().ok()?) };
         let zoom = self.set.text("zoom").parse::<f32>().unwrap_or(0.0);
         ui.set_pic_ratio(set("crop").or_else(|| set("aspect")).unwrap_or(w / h));
+        ui.set_cropped(set("crop").is_some());
         ui.set_pic_wide(w * zoom / ui.window().scale_factor());
+        stage::shape(if zoom > 0.0 { 0.0 } else { ui.get_pic_ratio() });
         if ui.get_mini() { self.fit(None) }
     }
     /// La souris a bougé, à `edge` unités du bord haut ou bas. En plein écran, les barres ne viennent que près des bords.
@@ -455,7 +488,7 @@ impl App {
         match l.first() { Some(p) => self.open(p), None => self.say(self.l("Rien à lire dans ce dossier", "Nothing to play in this folder")) }
     }
     fn paste(self: &Rc<Self>) {
-        let t = clipboard();
+        let t = sys::clipboard();
         let t = t.trim().trim_matches('"');
         let p = Path::new(t);
         if p.is_absolute() && p.is_file() { self.open(p) } else if let Some(u) = Some(t).filter(|t| t.contains("://")).and_then(net::typed) { self.open(Path::new(&u)) } else { self.say(self.l("Copie d'abord une adresse ou un fichier", "Copy a link or a file first")) }
@@ -465,6 +498,7 @@ impl App {
         let ui = self.ui();
         ui.set_level(self.level.get());
         ui.set_note("".into());
+        ui.set_sign(0);
         ui.set_noted(!ui.get_lib_open());
         let w = self.ui.clone();
         self.note.start(TimerMode::SingleShot, Duration::from_millis(1400), move || { w.unwrap().set_noted(false) });
@@ -487,25 +521,36 @@ impl App {
         ui.set_full(on);
         self.pinned.set(false);
         stage::full(on);
-        let w = ui.window();
-        if on {
-            let big = w.is_maximized();
-            if big { w.set_maximized(false) }
-            self.window.set(Some((w.position(), w.size(), big)));
-            // un pixel de plus que l'écran : à la taille exacte, le pilote graphique fige l'interface transparente
-            if let Some((p, s)) = w.with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size()))).flatten() {
-                w.set_position(slint::PhysicalPosition::new(p.x, p.y));
-                w.set_size(slint::PhysicalSize::new(s.width, s.height + 1));
-            }
-        } else if let Some((p, s, big)) = self.window.take() {
-            w.set_size(s);
-            w.set_position(p);
-            if big { w.set_maximized(true) }
-        }
+        if on { self.window.set(Some(stage::spot())); stage::glide(stage::screen(), true) } else if let Some(s) = self.window.take() { stage::glide(s, false) }
         self.wake();
     }
     fn wake(&self) { self.awake.set(Instant::now()); let ui = self.ui(); if ui.get_mini() && !stage::over() { return } if !ui.get_bars() { ui.set_bars(true) } }
     fn pick(self: &Rc<Self>) { if let Some(p) = ask(&self.ui(), Ask::One).first() { self.open(p) } }
+    /// Le halo ne travaille que quand on le voit et que quelque chose bouge.
+    fn pulse(self: &Rc<Self>) {
+        let ui = self.ui();
+        let seen = ui.get_audio() && ui.get_has_media() && !ui.get_video_shown() && !ui.get_lib_open() && !ui.get_mini() && !ui.window().is_minimized();
+        stage::halo(seen);
+        let lives = seen && !self.halo.beats.borrow().is_empty() && (ui.get_playing() || self.halo.now.get()[0] > 0.004 || self.halo.now.get()[1] > 0.004);
+        if !lives { self.halo.clock.borrow_mut().stop(); return self.halo.timer.stop() }
+        if self.halo.timer.running() { return }
+        let app = self.clone();
+        self.halo.timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
+            let (ui, h) = (app.ui(), &app.halo);
+            if stage::busy() { return }      // la fenêtre change de taille : rien ne pulse, les deux pages se superposent
+            let was = h.now.get();
+            let v = if ui.get_playing() {
+                let t = h.clock.borrow_mut().follow(app.vlc().time(), app.set.num("speed").max(0.1));
+                pulse::at(&h.beats.borrow(), t)
+            } else { h.clock.borrow_mut().stop(); [was[0] * 0.85, was[1] * 0.85] };      // en pause : tout retombe
+            h.now.set(v);
+            ui.set_low(v[0]);
+            if ui.get_pictured() { return }
+            if ui.get_playing() { h.turn.set((h.turn.get() + 0.12) % 360.0); ui.set_turn(h.turn.get()) }
+            let r = h.rings.borrow();
+            if let Some(i) = r.get(((v[0] * 0.45 + v[1] * 0.55) * (pulse::STEPS - 1) as f32).round() as usize) { ui.set_ring(i.clone()) }
+        });
+    }
     fn tick(self: &Rc<Self>) {
         let ui = self.ui();
         if ui.get_mouse_seen() && self.moved.get().elapsed() > Duration::from_millis(1500) { ui.set_mouse_seen(false) }
@@ -523,6 +568,7 @@ impl App {
         }
         self.shelf_tick();
         self.more_tick();
+        self.pulse();
         if self.file.borrow().is_none() { return }
         if !ui.get_resume().is_empty() && self.offered.get().elapsed() > Duration::from_secs(12) { ui.set_resume("".into()) }
         let (st, n) = (self.vlc().state(), self.vlc().length());
@@ -547,7 +593,7 @@ impl App {
         let shown = !ui.get_audio() && matches!(st, State::Playing | State::Paused) && self.vlc().shown();
         if shown != ui.get_video_shown() { stage::show(shown); ui.set_video_shown(shown); if shown { self.shape() } }
         if shown && (ui.get_noted() || self.beat.get() % 10 == 0) { self.shape() }
-        unsafe { SetThreadExecutionState(if playing && shown && self.set.on("keepAwake") { ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+        sys::awake(playing && shown && self.set.on("keepAwake"));
         if n > 0 && matches!(st, State::Playing | State::Paused) {
             // le geste est fini : on se pose exactement où il s'est arrêté, puis VLC reprend la main sur la position
             let still = self.slid.get().2.map_or(Duration::MAX, |w| w.elapsed());
@@ -564,7 +610,14 @@ impl App {
             if !a.is_empty() { ui.set_artist(a.into()) }
         }
         if ui.get_audio() && playing && !self.art.get() {
-            if let Some(i) = self.vlc().artwork().and_then(|p| Image::load_from_path(Path::new(&p)).ok()) { ui.set_cover(i); self.art.set(true) }
+            if let Some((i, p)) = self.vlc().artwork().and_then(|p| Some((Image::load_from_path(Path::new(&p)).ok()?, p))) {
+                ui.set_cover(i); self.art.set(true);
+                let (job, weak, id) = (self.job.clone(), self.ui.clone(), self.job.load(SeqCst));
+                std::thread::spawn(move || if let Some(i) = image::ImageReader::open(p).ok().and_then(|r| r.with_guessed_format().ok()?.decode().ok()) {
+                    let ((light, dark), sleeve) = (pulse::glow(&i.thumbnail(240, 240).to_rgba8(), 1.0), pulse::sleeve(&i));
+                    let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { ui.set_glow(Image::from_rgba8_premultiplied(light)); ui.set_sleeve(Image::from_rgba8_premultiplied(sleeve)); ui.set_pictured(true); ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | dark)) });
+                });
+            }
         }
         if n == 0 && playing && !self.fresh.get() { ui.set_now(clock(self.vlc().time()).into()); ui.set_total(self.l("Direct", "Live").into()) }
         if st == State::Ended && self.fresh.get() && self.vlc().follow() { return }
@@ -596,71 +649,37 @@ impl App {
         if !ui.get_mini() && !ui.get_full() && !w.is_minimized() {
             let big = w.is_maximized();
             self.set.set("winMax", big);
-            if !big { let (p, s) = (w.position(), w.size()); for (k, v) in [("winX", p.x as f64), ("winY", p.y as f64), ("winW", s.width as f64), ("winH", s.height as f64)] { self.set.set(k, v) } }
+            if !big { let s = w.size(); for (k, v) in [("winW", s.width as f64), ("winH", s.height as f64)] { self.set.set(k, v) } }
         }
-        self.set.save(); stage::show(false);
-        let _ = ui.hide();
+        self.set.save();
+        stage::leave(|| { let _ = ui.hide(); stage::show(false); });
     }
-    /// Remet la fenêtre où elle était, si cet endroit est toujours sur un écran.
+    /// Ouvre toujours la fenêtre au centre de l'écran, à la taille où elle a été laissée.
     fn settle(&self) {
-        if !self.set.on("rememberWindow") { return }
-        let (ui, g) = (self.ui(), |k| self.set.get(k));
-        let w = ui.window();
-        if let (Some(x), Some(y), Some(wi), Some(he)) = (g("winX"), g("winY"), g("winW"), g("winH")) {
-            let (x, y) = (x as i32, y as i32);
-            let there = w.with_winit_window(|w| w.available_monitors().any(|m| { let (p, s) = (m.position(), m.size()); x + 100 > p.x && x + 200 < p.x + s.width as i32 && y > p.y - 20 && y + 60 < p.y + s.height as i32 })).unwrap_or(false);
-            if there && wi >= 300.0 && he >= 200.0 { w.set_size(slint::PhysicalSize::new(wi as u32, he as u32)); w.set_position(slint::PhysicalPosition::new(x, y)) }
-        }
-        if self.set.on("winMax") { w.set_maximized(true) }
+        let keep = self.set.on("rememberWindow") && !self.test;
+        let size = self.set.get("winW").zip(self.set.get("winH")).filter(|(w, h)| keep && *w >= 300.0 && *h >= 200.0);
+        stage::center(size.map(|(w, h)| (w as i32, h as i32)));
+        if keep && self.set.on("winMax") { self.ui().window().set_maximized(true) }
     }
 }
 
-fn hwnd(ui: &Main) -> Option<isize> {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    ui.window().with_winit_window(|w| match w.window_handle().ok()?.as_raw() { RawWindowHandle::Win32(h) => Some(h.hwnd.get()), _ => None }).flatten()
-}
-/// Texte copié, ou chemin du premier fichier copié.
-fn clipboard() -> String {
-    use windows::Win32::{Foundation::HGLOBAL, System::{DataExchange::*, Memory::*}, UI::Shell::{DragQueryFileW, HDROP}};
-    unsafe {
-        if OpenClipboard(None).is_err() { return String::new() }
-        let out = if let Ok(h) = GetClipboardData(15) { let mut b = [0u16; 2048]; let n = DragQueryFileW(HDROP(h.0), 0, Some(&mut b)); String::from_utf16_lossy(&b[..n as usize]) }
-            else if let Ok(h) = GetClipboardData(13) { let g = HGLOBAL(h.0); let p = GlobalLock(g) as *const u16; if p.is_null() { String::new() } else { let l = std::slice::from_raw_parts(p, GlobalSize(g) / 2); let s = String::from_utf16_lossy(&l[..l.iter().position(|c| *c == 0).unwrap_or(l.len()).min(4096)]); let _ = GlobalUnlock(g); s } }
-            else { String::new() };
-        let _ = CloseClipboard();
-        out
-    }
-}
 #[derive(PartialEq, Clone, Copy)]
 pub enum Ask { One, Many, Subs, Folder }
-pub fn ask(ui: &Main, what: Ask) -> Vec<PathBuf> {
-    use windows::core::{w, HSTRING, PCWSTR};
-    use windows::Win32::System::Com::*;
-    use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, *};
-    let run = || unsafe {
-        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        let fr = ui.global::<T>().get_fr();
-        let ext = |l: &mut dyn Iterator<Item = &&str>| HSTRING::from(l.map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";"));
-        let (s, name) = if what == Ask::Subs { (ext(&mut SUBS.iter()), if fr { w!("Sous-titres") } else { w!("Subtitles") }) } else { (ext(&mut VIDEO.iter().chain(&AUDIO)), if fr { w!("Vidéos et musique") } else { w!("Videos and music") }) };
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: name, pszSpec: PCWSTR(s.as_ptr()) }, COMDLG_FILTERSPEC { pszName: if fr { w!("Tous les fichiers") } else { w!("All files") }, pszSpec: w!("*.*") }])?;
-        if what == Ask::Folder { d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS)? }
-        if what == Ask::Many { d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT)? }
-        d.Show(hwnd(ui).map(|h| windows::Win32::Foundation::HWND(h as _)))?;
-        let l = d.GetResults()?;
-        let mut out = vec![];
-        for i in 0..l.GetCount()? { let n = l.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?; out.push(PathBuf::from(n.to_string().unwrap_or_default())); CoTaskMemFree(Some(n.0 as _)) }
-        windows::core::Result::Ok(out)
-    };
-    run().unwrap_or_default()       // annulé : rien
-}
 
 fn main() {
+    // une seule voie pour toutes les distributions : c'est aussi la seule où la petite fenêtre peut rester devant
+    #[cfg(not(windows))]
+    if std::env::var_os("DISPLAY").is_some() && std::env::var_os("RLC_WAYLAND").is_none() { std::env::remove_var("WAYLAND_DISPLAY"); std::env::remove_var("WAYLAND_SOCKET") }
+    crash::watch();
+    let fell = crash::before();
     let t0 = Instant::now();
     let lap = move |n: &str| if std::env::var_os("RLC_TIME").is_some() { println!("{n} : {} ms", t0.elapsed().as_millis()) };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str| args.iter().any(|b| b == a);
     let quiet = has("--no-audio");
     let ui = Main::new().expect("interface");
+    #[cfg(not(windows))]
+    let _ = slint::set_xdg_app_id("rlc");       // le bureau relie la fenêtre à son icône
     lap("interface");
     let set = store::Store::load();
     let level = set.text("startVol").parse::<f32>().map_or(set.get("volume").unwrap_or(1.0) as f32, |v| v / 100.0).clamp(0.0, 1.0);
@@ -670,7 +689,8 @@ fn main() {
         fr: Cell::new(true), set, rows: Default::default(), unfolded: Default::default(), eq_names: Default::default(), lengths: Default::default(), busy: Default::default(), shuffled: Default::default(),
         added: Default::default(), waiting: Default::default(), known: Default::default(), slaves: Default::default(), sleep: Cell::new(None), sleep_pick: Cell::new(0), fresh: Cell::new(false), again: Cell::new(None), beat: Cell::new(0), small: Cell::new(None),
         peek: Default::default(), catching: Default::default(), news: Default::default(),
-        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false) });
+        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false), halo: Default::default() });
+    HERE.with(|h| *h.borrow_mut() = Some(app.clone()));
     ui.set_level(level);
     app.dress();
     ui.set_show_name(app.set.on("titleFile"));
@@ -679,10 +699,6 @@ fn main() {
     app.bind_shelf(&ui);
     app.bind_prefs(&ui);
     app.bind_more(&ui);
-    ui.set_seek_wave(art::wave(2100.0, 7.0, 35.0, |_| 0.0).into());
-    ui.set_small_wave(art::wave(81.0, 14.0, 11.57, |x| 2.0 + 9.2 * x / 81.0).into());
-    ui.set_note_wave(art::wave(300.0, 24.0, 37.5, |_| 7.0).into());
-    ui.set_note_wave_big(art::wave(300.0, 24.0, 37.5, |_| 11.0).into());
 
     macro_rules! on { ($($set:ident($($a:ident),*) $f:expr;)*) => { $({ let app = app.clone(); ui.$set(move |$($a),*| { #[allow(clippy::redundant_closure_call)] ($f)(&app) }); })* } }
     on! {
@@ -702,8 +718,8 @@ fn main() {
         on_key(t, c, s, l) |a: &Rc<App>| a.key(&t, c, s, l);
         on_small() |a: &Rc<App>| a.mini();
         on_jump(s) |a: &Rc<App>| a.skip(s as i64);
-        on_minimize() |a: &Rc<App>| a.ui().window().set_minimized(true);
-        on_maximize() |a: &Rc<App>| { let w = a.ui(); let w = w.window(); w.set_maximized(!w.is_maximized()) };
+        on_minimize() |_: &Rc<App>| stage::minimize();
+        on_maximize() |_: &Rc<App>| stage::zoom();
         on_quit() |a: &Rc<App>| a.quit();
         // comme dans VLC : un clic ne met pas en pause (sauf réglage contraire) ; il ferme le panneau ouvert
         on_stage_click() |a: &Rc<App>| { let ui = a.ui(); if ui.get_panel_open() { return ui.set_panel_open(false) } a.click(&a.set.text("clickAction")) };
@@ -711,13 +727,14 @@ fn main() {
     }
     {
         let app = app.clone();
-        ui.window().on_winit_window_event(move |_, e| { if let winit::event::WindowEvent::DroppedFile(p) = e { if is(p, &SUBS) && app.file.borrow().is_some() { app.add_sub(p) } else { app.dropped(p) } } EventResult::Propagate });
+        ui.window().on_winit_window_event(move |_, e| { #[cfg(not(windows))] if stage::event(e) { return EventResult::PreventDefault } if let winit::event::WindowEvent::DroppedFile(p) = e { if is(p, &SUBS) && app.file.borrow().is_some() { app.add_sub(p) } else { app.dropped(p) } } EventResult::Propagate });
     }
+    stage::veil();
     ui.show().expect("fenêtre");
     lap("fenetre");
     let start = Timer::default();
     {
-        let (app, file, top) = (app.clone(), args.iter().find(|a| !a.starts_with("--")).cloned(), has("--top"));
+        let (app, file) = (app.clone(), args.iter().find(|a| !a.starts_with("--")).cloned());
         let ready = Cell::new(false);
         start.start(TimerMode::Repeated, Duration::from_millis(100), move || {
             let ui = app.ui();
@@ -727,7 +744,6 @@ fn main() {
                 lap("dessinee");
                 let (quiet, subs) = (app.quiet, App::engine_options(&app.set));
                 app.loading.set(Some(std::thread::spawn(move || { let v = Vlc::new(quiet, &subs); if std::env::var_os("RLC_TIME").is_some() { println!("vlc pret : {} ms", t0.elapsed().as_millis()) } v })));
-                if !top { app.settle() }
                 app.on_top();
                 let k = ui.window().scale_factor();
                 let wide = ui.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().width as f32 / k)).flatten().unwrap_or(1920.0);
@@ -735,30 +751,19 @@ fn main() {
                 ui.global::<T>().set_u(u);
                 stage::create();
                 stage::attach(h);
+                stage::unveil();
+                app.settle();
                 app.grips();
                 match &file { Some(f) if Path::new(f).is_dir() => app.dropped(Path::new(f)), Some(f) => app.open(Path::new(f)), None => { app.library(true); if app.shelf.lib.new && !app.set.on("onboarded") { app.hello() } } }
+                stage::arrive(5);
+                if fell { app.toast(app.l("RLC s'est fermé tout seul la dernière fois. Le rapport est dans Réglages, Général.", "RLC closed unexpectedly last time. The report is in Settings, General.")) }
+                match std::env::var("RLC_CRASH").as_deref() { Ok("rust") => panic!("essai"), Ok("natif") => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) }, _ => {} }      // pour vérifier la trace
             }
             app.tick();
         });
     }
-    // l'onde de la barre avance doucement, seulement quand on la voit
-    let flow = Timer::default();
-    {
-        let (app, high) = (app.clone(), Cell::new(0.0f32));
-        flow.start(TimerMode::Repeated, Duration::from_millis(66), move || {
-            let ui = app.ui();
-if ui.get_audio() || ui.get_lib_open() || ((ui.get_full() || ui.get_mini()) && !ui.get_bars()) || ui.window().is_minimized() { return }
-            // en pause, l'onde s'aplatit
-            let (was, to) = (high.get(), if ui.get_playing() { 7.0f32 } else { 0.0 });
-            if was != to {
-                let a = if (to - was).abs() < 0.4 { to } else { was + (to - was) * 0.4 };
-                high.set(a);
-                ui.set_seek_wave(art::wave(2100.0, 7.0, 35.0, |_| a).into());
-            }
-            if ui.get_playing() { ui.set_phase((ui.get_phase() + 0.03) % 1.0) }
-        });
-    }
     let _ = slint::run_event_loop();
+    stage::rest();
     let t = Instant::now();
     while app.more.work.busy.load(SeqCst) && t.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(30)) }      // le temps d'effacer le fichier commencé
     std::process::exit(0); // Windows libère VLC : inutile d'attendre son fil d'affichage

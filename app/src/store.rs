@@ -23,7 +23,7 @@ pub fn place(id: &str, v: f64) -> f32 { let (a, b, ..) = range(id); (((v - a) / 
 
 /// Réglages allumés d'origine.
 const ON: [&str; 8] = ["updates", "history", "remember", "rememberWindow", "keepAwake", "titleFile", "autoplay", "subsOn"];
-pub fn dir() -> PathBuf { std::env::var_os("RLC_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("RLC")) }
+pub fn dir() -> PathBuf { std::env::var_os("RLC_DATA").map(PathBuf::from).unwrap_or_else(|| crate::sys::data("RLC")) }
 pub struct Store(RefCell<Map<String, Value>>);
 impl Store {
     pub fn load() -> Store { Store(RefCell::new(std::fs::read(dir().join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())) }

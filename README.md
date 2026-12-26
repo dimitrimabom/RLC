@@ -2,10 +2,10 @@
 
 # RLC
 
-**A modern, open source media player for Windows.**
+**A modern, open source media player for Windows and Linux.**
 Built with Rust and [Slint](https://slint.dev/) on top of the [libVLC](https://www.videolan.org/vlc/libvlc.html) playback engine.
 
-> 🇫🇷 *RLC est un lecteur de vidéos et de musique pour Windows, en français et en anglais. Il est écrit en Rust et lit les fichiers avec le moteur libVLC. Tout est dans l'installateur : rien d'autre à installer.*
+> 🇫🇷 *RLC est un lecteur de vidéos et de musique pour Windows et Linux, en français et en anglais. Il est écrit en Rust et lit les fichiers avec le moteur libVLC. Tout est compris : rien d'autre à installer.*
 
 RLC is the new version of **Pylon**, rewritten from scratch. The Python version stays in the history of this repository, under the tag `v0.2.1-alpha`.
 
@@ -13,29 +13,43 @@ RLC is the new version of **Pylon**, rewritten from scratch. The Python version 
 
 ## Download
 
-**[Download RLC for Windows](https://github.com/dimitrimabom/RLC/releases)** (64-bit, about 25 MB)
+**[Download RLC](https://github.com/dimitrimabom/RLC/releases/latest)** (64-bit)
+
+| System | File |
+|---|---|
+| Windows 10 and 11 | `RLC-Setup-….exe` |
+| Linux | `RLC-…-x86_64.AppImage` |
+
+**Windows**
 
 - The playback engine is included. You do not need VLC, and a VLC you already have is left alone.
 - It installs for the current user, without administrator rights.
 - The installer is not code-signed yet, so Windows may show a warning: "More info", then "Run anyway". The SHA-256 is in the release notes.
 - If you have Pylon, the installer uninstalls it. RLC takes over your library, playlists, bookmarks and settings.
-- This is still an **alpha**: expect rough edges, and please report them.
+
+**Linux** (first version, your feedback is welcome)
+- One file, engine included. Allow it to run (Properties, "Executable as program", or `chmod +x`), then double-click it.
+- It needs a distribution from 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36…) on a PC with an Intel or AMD processor.
+- The window animations of the Windows version are not there: your desktop animates the window. Video decoding uses the processor only for now.
+
+Something wrong? Please [report it](https://github.com/dimitrimabom/RLC/issues/new/choose). If RLC closed by itself, a report is waiting in Settings, General. It stays on your computer until you share it.
 
 ## What it does
 
 - Plays most video and audio files, network streams and playlists
 - Subtitles (delay, size, colour), audio tracks, equalizer, picture settings, speed, chapters, bookmarks
 - Library with folders, playlists, favourites, search and resume, full screen or next to the video
-- The waveform of a song or video in the seek bar, and a preview of the picture when you hover it
-- Music view, small always-visible window, queue
+- The real waveform of a song in the seek bar, and a preview of the picture when you hover it on a video
+- Music view with a glow that follows the beat, small always-visible window, queue
 - Converts to MP4, MKV, MP3, M4A and WAV
+- Same volume from one file to the next (off by default, in Settings, Audio)
 - Editable keyboard shortcuts, 10 accent colours, English and French
 
 | Library | Music |
 |---|---|
 | ![Library](docs/library.png) | ![Music](docs/music.png) |
 
-Not there yet: online subtitle search, recording, discs, light theme, macOS and Linux. RLC does not read DVD and Blu-ray discs.
+Not there yet: online subtitle search, recording, discs, light theme and macOS. RLC does not read DVD and Blu-ray discs.
 
 ## Build it
 
@@ -53,13 +67,20 @@ cd app && cargo build --release
 sh ../setup/construire.sh
 ```
 
+On Linux (Ubuntu 22.04), you need Rust and `build-essential pkg-config patchelf libvlc5 libvlc-bin vlc-plugin-base libfontconfig-dev libxkbcommon-dev libx11-dev libxcb1-dev`. `setup/linux.sh` then makes the AppImage, with [appimagetool](https://github.com/AppImage/appimagetool) in the path:
+
+```sh
+cd app && cargo run --release
+bash ../setup/linux.sh . ..
+```
+
 `setup/moteur.py` copies the parts of VLC that RLC uses. The code comments are in French; questions and pull requests are welcome in English or French.
 
 ## Help
 
 - [Report a bug, suggest an idea or ask for help](https://github.com/dimitrimabom/RLC/issues/new/choose)
 - [Discussions](https://github.com/dimitrimabom/RLC/discussions)
-- Want to take part? See [CONTRIBUTING.md](CONTRIBUTING.md). A Linux version is the most wanted.
+- Want to take part? See [CONTRIBUTING.md](CONTRIBUTING.md). Testing on other Linux distributions helps a lot.
 
 ## Credits
 
