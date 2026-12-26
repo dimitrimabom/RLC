@@ -48,7 +48,7 @@ nav a:hover{color:var(--strong)}
 .acts{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:22px}
 
 /* le lecteur */
-.player{background:var(--bar);border:1px solid #4a4a4a;margin:0;display:flex;flex-direction:column}
+.player{background:var(--bar);border-block:1px solid #4a4a4a;margin:0;display:flex;flex-direction:column}
 .top,.ctl{display:flex;align-items:center;gap:6px;padding:0 10px;user-select:none}
 .top{height:44px}
 .top img{width:26px;height:26px}
@@ -56,8 +56,8 @@ nav a:hover{color:var(--strong)}
 .i{width:44px;height:44px;display:grid;place-items:center;color:var(--ico);flex:none}
 .i:hover{color:var(--strong)}
 .i svg{width:25px;height:25px}
-.screen{position:relative;background:#000;aspect-ratio:16/9;max-height:74vh;overflow:hidden;cursor:pointer;flex:1}
-.screen video{width:100%;height:100%;object-fit:contain}
+.screen{position:relative;background:#000;height:min(56.25vw,100svh - 104px);overflow:hidden;cursor:pointer;flex:none}
+.screen video{width:100%;height:100%;object-fit:cover}
 .ctl{height:58px;gap:10px}
 #play{width:62px;height:34px;border-radius:6px;background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none;position:relative}
 #play::after{content:"";position:absolute;inset:-6px 0}
@@ -69,7 +69,7 @@ nav a:hover{color:var(--strong)}
 #peek{position:absolute;bottom:42px;width:190px;transform:translateX(-50%);background:var(--bar);border:1px solid #4a4a4a;padding:4px;border-radius:6px;text-align:center;font-size:14px;font-weight:700;visibility:hidden;pointer-events:none;z-index:2}
 #peek.on{visibility:visible}
 #peek video{width:100%;aspect-ratio:16/9;margin-bottom:3px}
-.player:fullscreen .screen{max-height:none;aspect-ratio:auto}
+.player:fullscreen .screen{height:auto;flex:1}.player:fullscreen video{object-fit:contain}
 #hole{display:none;position:absolute;inset:0;place-items:center;text-align:center;padding:20px}
 #mini{display:none}
 .out #hole{display:grid}
@@ -117,6 +117,8 @@ section{padding-top:var(--gap)}
 footer{margin-top:var(--gap);border-top:1px solid var(--rule);padding-block:36px 56px;font-size:15px}
 footer .wrap{display:grid;gap:14px}
 footer p{max-width:90ch}
+.by{display:inline-flex;align-items:center;gap:14px;justify-self:start;min-height:44px;margin-top:14px;text-decoration:none;font-size:17px}
+.by img{height:34px;width:auto}
 
 @media(max-width:820px){
  .intro,.two,.jux .head,.links,.split,.dl{grid-template-columns:minmax(0,1fr)}
@@ -126,7 +128,6 @@ footer p{max-width:90ch}
 }
 @media(max-width:560px){
  .list{grid-template-columns:minmax(0,1fr)}
- .player{margin-inline:-20px;border-inline:0}
  .ctl{gap:6px;padding-inline:8px}.ctl .jump,#dur{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -135,9 +136,8 @@ footer p{max-width:90ch}
 <body>
 <nav class="wrap">
   <a class="logo" href="#top" aria-label="RLC"><svg viewBox="22 0 252 120" aria-hidden="true"><path d="M60 8V22M45 22H75M30 42H90M56 22L36 110M64 22L84 110M45.5 80H74.5" fill="none" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M162.1 69.6 L162.1 90.0 L150.2 90.0 L150.2 72.3 L144.9 66.4 L125.7 66.4 L125.7 90.0 L113.7 90.0 L113.7 28.4 L152.4 28.4 L161.8 37.9 L161.8 56.6 L155.8 62.6 L162.1 69.6 M125.7 56.6 L146.9 56.6 L150.0 53.5 L150.0 41.5 L146.9 38.4 L125.7 38.4 L125.7 56.6 M173.1 28.4 L185.1 28.4 L185.1 79.9 L215.9 79.9 L215.9 90.0 L173.1 90.0 L173.1 28.4 M220.3 79.9 L220.3 38.5 L230.4 28.4 L260.5 28.4 L270.4 38.3 L270.4 47.8 L258.5 47.8 L258.5 42.7 L254.3 38.6 L236.7 38.6 L232.2 43.1 L232.2 75.3 L236.7 79.8 L254.3 79.8 L258.5 75.7 L258.5 70.6 L270.4 70.6 L270.4 80.1 L260.5 90.0 L230.4 90.0 L220.3 79.9" fill="#fff"/></svg></a>
-  <a class="hide" href="#design">Juxtopposed</a>
   <a class="hide" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span></a>
-  <a href="https://github.com/dimitrimabom/RLC">GitHub</a>
+  <a href="https://github.com/dimitrimabom/RLC" target="_blank" rel="noopener">GitHub</a>
   <button id="lang"><span lang="en">Français</span><span lang="fr">English</span></button>
 </nav>
 
@@ -154,6 +154,8 @@ footer p{max-width:90ch}
       </div>
     </div>
   </div>
+
+</div>
 
   <figure class="player" id="player">
     <div class="top">
@@ -173,6 +175,8 @@ footer p{max-width:90ch}
       <span class="time" id="dur">00:00:40</span>
     </div>
   </figure>
+
+<div class="wrap">
   <div id="mini"><button class="i" id="x" data-en="Close the small window" data-fr="Fermer la petite fenêtre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 7L17 17M17 7L7 17"/></svg></button></div>
 
   <div class="tints">
@@ -181,6 +185,15 @@ footer p{max-width:90ch}
     <div id="sw"></div>
   </div>
 </div>
+
+<section class="wrap">
+  <div class="two">
+    <h2><span lang="en">Your files beside the video</span><span lang="fr">Vos fichiers à côté de la vidéo</span></h2>
+    <p lang="en">Open the left bar to browse your folders, music and playlists while the video keeps playing. Here is the whole app, full size.</p>
+    <p lang="fr">Ouvrez la barre de gauche pour parcourir vos dossiers, votre musique et vos playlists pendant que la vidéo continue. Voici l'application entière, en grand.</p>
+  </div>
+  <img class="shot" id="app" src="img/app-en.webp" width="1920" height="1080" loading="lazy" alt="RLC in a large window, with the left bar open on a folder and a video playing">
+</section>
 
 <section class="wrap">
   <div class="two">
@@ -215,9 +228,9 @@ footer p{max-width:90ch}
     <p class="lead" lang="fr">Juxtopposed a imaginé un nouveau visage pour VLC et partagé sa maquette avec tout le monde. Je suis parti de là, j'ai modifié des choses, et j'en ai fait un lecteur qui s'installe. L'orange de ce bloc est celui de la maquette.</p>
     </div>
     <div class="links">
-      <a href="https://www.youtube.com/watch?v=ERFeOgqk324"><b>I Redesigned VLC After 25 Years</b><span lang="en">The video, on YouTube</span><span lang="fr">La vidéo, sur YouTube</span></a>
-      <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign"><b>VLC Redesign</b><span lang="en">The mockup, on Figma</span><span lang="fr">La maquette, sur Figma</span></a>
-      <a href="https://www.youtube.com/@juxtopposed"><b>@juxtopposed</b><span lang="en">The YouTube channel</span><span lang="fr">La chaîne YouTube</span></a>
+      <a href="https://www.youtube.com/watch?v=ERFeOgqk324" target="_blank" rel="noopener"><b>I Redesigned VLC After 25 Years</b><span lang="en">The video, on YouTube</span><span lang="fr">La vidéo, sur YouTube</span></a>
+      <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign" target="_blank" rel="noopener"><b>VLC Redesign</b><span lang="en">The mockup, on Figma</span><span lang="fr">La maquette, sur Figma</span></a>
+      <a href="https://www.youtube.com/@juxtopposed" target="_blank" rel="noopener"><b>@juxtopposed</b><span lang="en">The YouTube channel</span><span lang="fr">La chaîne YouTube</span></a>
     </div>
     <div class="split">
       <div>
@@ -242,8 +255,8 @@ footer p{max-width:90ch}
     <div>
       <p lang="en">The code of RLC, and this page, were written with Claude Code, the AI coding tool from Anthropic. I decide what RLC should do, I try each version and I ask for corrections.</p>
       <p lang="fr">Le code de RLC, et cette page, ont été écrits avec Claude Code, l'outil de programmation par IA d'Anthropic. Je décide de ce que RLC doit faire, j'essaie chaque version et je demande des corrections.</p>
-      <p lang="en" style="margin-top:14px">All of it is public: <a href="https://github.com/dimitrimabom/RLC">read the code on GitHub</a>.</p>
-      <p lang="fr" style="margin-top:14px">Tout est public : <a href="https://github.com/dimitrimabom/RLC">lisez le code sur GitHub</a>.</p>
+      <p lang="en" style="margin-top:14px">All of it is public: <a href="https://github.com/dimitrimabom/RLC" target="_blank" rel="noopener">read the code on GitHub</a>.</p>
+      <p lang="fr" style="margin-top:14px">Tout est public : <a href="https://github.com/dimitrimabom/RLC" target="_blank" rel="noopener">lisez le code sur GitHub</a>.</p>
     </div>
   </div>
 </section>
@@ -262,20 +275,21 @@ footer p{max-width:90ch}
       <h3>Linux</h3>
       <p lang="en">Ubuntu 22.04, Debian 12, Fedora 36 or later, 64-bit Intel or AMD. 75 MB.</p><p lang="fr">Ubuntu 22.04, Debian 12, Fedora 36 ou plus récent, 64 bits Intel ou AMD. 75 Mo.</p>
       <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.5.0/RLC-0.5.0-x86_64.AppImage"><span lang="en">Download for Linux</span><span lang="fr">Télécharger pour Linux</span></a>
-      <ul class="plain" lang="en"><li>One file. Allow it to run in its properties, then double-click it.</li><li>First Linux version, tested on Ubuntu 22.04 only: <a href="https://github.com/dimitrimabom/RLC/issues/new/choose">tell me how it goes</a>.</li></ul>
-      <ul class="plain" lang="fr"><li>Un seul fichier. Autorisez son exécution dans ses propriétés, puis double-cliquez dessus.</li><li>Première version Linux, essayée sur Ubuntu 22.04 seulement : <a href="https://github.com/dimitrimabom/RLC/issues/new/choose">dites-moi ce que ça donne</a>.</li></ul>
+      <ul class="plain" lang="en"><li>One file. Allow it to run in its properties, then double-click it.</li><li>First Linux version, tested on Ubuntu 22.04 only: <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">tell me how it goes</a>.</li></ul>
+      <ul class="plain" lang="fr"><li>Un seul fichier. Autorisez son exécution dans ses propriétés, puis double-cliquez dessus.</li><li>Première version Linux, essayée sur Ubuntu 22.04 seulement : <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">dites-moi ce que ça donne</a>.</li></ul>
     </div>
   </div>
-  <p style="margin-top:22px" lang="en">Not there yet: macOS, online subtitle search, recording, discs and a light theme. <a href="https://github.com/dimitrimabom/RLC/releases/latest">Release notes and checksums</a></p>
-  <p style="margin-top:22px" lang="fr">Pas encore là : macOS, recherche de sous-titres en ligne, enregistrement, disques et thème clair. <a href="https://github.com/dimitrimabom/RLC/releases/latest">Notes de version et empreintes</a></p>
+  <p style="margin-top:22px" lang="en">Not there yet: macOS, online subtitle search, recording, discs and a light theme. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Release notes and checksums</a></p>
+  <p style="margin-top:22px" lang="fr">Pas encore là : macOS, recherche de sous-titres en ligne, enregistrement, disques et thème clair. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Notes de version et empreintes</a></p>
 </section>
 </main>
 
 <footer><div class="wrap">
-  <p lang="en">Design based on <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign">VLC Redesign</a> by <a href="https://www.youtube.com/@juxtopposed">Juxtopposed</a>. Playback by libVLC, from VideoLAN. Interface built with Rust and Slint. Free software under the GNU GPL 3.</p>
-  <p lang="fr">Design d'après <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign">VLC Redesign</a> de <a href="https://www.youtube.com/@juxtopposed">Juxtopposed</a>. Lecture par libVLC, de VideoLAN. Interface en Rust avec Slint. Logiciel libre sous licence GNU GPL 3.</p>
+  <p lang="en">Design based on <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign" target="_blank" rel="noopener">VLC Redesign</a> by <a href="https://www.youtube.com/@juxtopposed" target="_blank" rel="noopener">Juxtopposed</a>. Playback by libVLC, from VideoLAN. Interface built with Rust and Slint. Free software under the GNU GPL 3.</p>
+  <p lang="fr">Design d'après <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign" target="_blank" rel="noopener">VLC Redesign</a> de <a href="https://www.youtube.com/@juxtopposed" target="_blank" rel="noopener">Juxtopposed</a>. Lecture par libVLC, de VideoLAN. Interface en Rust avec Slint. Logiciel libre sous licence GNU GPL 3.</p>
   <p lang="en">RLC is independent from VideoLAN and Juxtopposed. “VLC” is a trademark of VideoLAN.</p>
   <p lang="fr">RLC est indépendant de VideoLAN et de Juxtopposed. « VLC » est une marque de VideoLAN.</p>
+  <a class="by" href="https://www.altplus.dev/" target="_blank" rel="noopener"><span lang="en">Developed by</span><span lang="fr">Développé par</span><img src="altplus.svg" alt="altplus"></a>
 </div></footer>
 
 <script>
@@ -299,7 +313,7 @@ $('sw').onclick=e=>{const c=e.target.dataset?.c;if(c){tint(c);keep('tint',c)}};
 
 // langue
 function lang(l){
-  root.lang=l;$('lib').src=`img/library-${l}.webp`;
+  root.lang=l;$('lib').src=`img/library-${l}.webp`;$('app').src=`img/app-${l}.webp`;
   document.title=l==='fr'?'RLC, un lecteur pour Windows et Linux':'RLC, a media player for Windows and Linux';
   for(const b of document.querySelectorAll('[data-en]')){b.setAttribute('aria-label',b.dataset[l]);if(b.id!=='seek')b.title=b.dataset[l]}
 }
