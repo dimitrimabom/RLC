@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RLC, a media player for Windows and Linux</title>
+<meta name="description" content="RLC plays your videos and your music on Windows and Linux. Free and open source, with a design based on VLC Redesign by Juxtopposed.">
+<meta property="og:title" content="RLC, a media player for Windows and Linux">
+<meta property="og:description" content="Free and open source. Design based on VLC Redesign by Juxtopposed.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://dimitrimabom.github.io/RLC/img/player.webp">
+<meta name="theme-color" content="#0e0e0e">
+<link rel="icon" href="mark.svg">
+<link rel="preload" href="ChakraPetch_700Bold.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face{font-family:Chakra;src:url(ChakraPetch_400Regular.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:Chakra;src:url(ChakraPetch_700Bold.ttf);font-weight:700;font-display:swap}
+/* les couleurs de RLC (app/ui/theme.slint) */
+:root{color-scheme:dark;--accent:#38BDF8;--on:#151515;--stage:#0e0e0e;--bar:#1b1b1b;--track:#050505;--rule:#2c2c2c;--text:#b9b9b9;--strong:#fff;--ico:#a9a9a9;--mockup:#D37918;--gap:clamp(72px,11vw,150px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--stage);color:var(--text);font:17px/1.6 Chakra,system-ui,sans-serif;overflow-x:clip}
+html[lang=fr] body [lang=en],html[lang=en] body [lang=fr]{display:none}
+.wrap{width:min(1240px,100% - 40px);margin-inline:auto}
+h1,h2,h3{color:var(--strong);line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5.6vw,72px);letter-spacing:-.015em}
+h2{font-size:clamp(30px,3.8vw,48px);letter-spacing:-.01em}
+h3{font-size:21px;line-height:1.25}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+a{color:var(--strong);text-underline-offset:4px;text-decoration-color:var(--accent);text-decoration-thickness:2px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--strong);outline-offset:3px;border-radius:4px}
+img,video{display:block;max-width:100%}
+
+nav{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap;padding-block:18px}
+nav .logo{margin-right:auto;display:block}
+nav .logo svg{height:44px;display:block}
+nav .logo path:first-child{stroke:var(--accent)}
+nav a:not(.logo){text-decoration:none;color:var(--text);padding-block:10px}
+nav a:hover{color:var(--strong)}
+#lang{min-height:44px;padding:0 14px;border-radius:6px;background:var(--bar)}
+#lang:hover{background:var(--rule)}
+
+.intro{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 64px;align-items:end;padding-block:clamp(28px,5vw,64px) 40px}
+.intro p{font-size:18px}
+.get{display:inline-flex;align-items:center;min-height:52px;padding:8px 24px;border-radius:6px;background:var(--accent);color:var(--on);font-weight:700;text-decoration:none}
+.get:hover{filter:brightness(1.1)}
+.acts{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:22px}
+
+/* le lecteur */
+.player{background:var(--bar);border:1px solid #4a4a4a;margin:0;display:flex;flex-direction:column}
+.top,.ctl{display:flex;align-items:center;gap:6px;padding:0 10px;user-select:none}
+.top{height:44px}
+.top img{width:26px;height:26px}
+.top span{flex:1;text-align:center;font-size:15px}
+.i{width:44px;height:44px;display:grid;place-items:center;color:var(--ico);flex:none}
+.i:hover{color:var(--strong)}
+.i svg{width:25px;height:25px}
+.screen{position:relative;background:#000;aspect-ratio:16/9;max-height:74vh;overflow:hidden;cursor:pointer;flex:1}
+.screen video{width:100%;height:100%;object-fit:contain}
+.ctl{height:58px;gap:10px}
+#play{width:62px;height:34px;border-radius:6px;background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none;position:relative}
+#play::after{content:"";position:absolute;inset:-6px 0}
+#play svg{width:25px;height:25px}
+.time{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;flex:none}
+#seek{position:relative;flex:1;height:32px;border-radius:5px;background:var(--track);cursor:pointer;touch-action:none}
+#fill{position:absolute;inset:2px auto 2px 2px;width:0;background:color-mix(in srgb,var(--accent) 32%,#000);border-bottom:3px solid var(--accent);border-radius:4px 0 0 4px}
+#knob{position:absolute;top:3px;bottom:3px;left:0;width:9px;margin-left:-3px;border-radius:3px;background:#fff}
+#peek{position:absolute;bottom:42px;width:190px;transform:translateX(-50%);background:var(--bar);border:1px solid #4a4a4a;padding:4px;border-radius:6px;text-align:center;font-size:14px;font-weight:700;visibility:hidden;pointer-events:none;z-index:2}
+#peek.on{visibility:visible}
+#peek video{width:100%;aspect-ratio:16/9;margin-bottom:3px}
+.player:fullscreen .screen{max-height:none;aspect-ratio:auto}
+#hole{display:none;position:absolute;inset:0;place-items:center;text-align:center;padding:20px}
+#mini{display:none}
+.out #hole{display:grid}
+.out #mini{display:block;position:fixed;right:20px;bottom:20px;width:min(380px,58vw);aspect-ratio:16/9;z-index:9;box-shadow:0 14px 50px #000c;background:#000}
+#mini video{width:100%;height:100%;cursor:pointer}
+#mini .i{position:absolute;top:4px;right:4px;background:#000a;border-radius:6px;color:#fff}
+
+.tints{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding-top:20px}
+.tints p{flex:1 1 300px}
+#sw{display:flex;flex-wrap:wrap;gap:2px}
+#sw button{width:44px;height:44px;display:grid;place-items:center}
+#sw button::before{content:"";width:26px;height:26px;border-radius:6px;background:var(--c)}
+#sw [aria-pressed=true]::before{outline:2px solid #fff;outline-offset:3px}
+
+section{padding-top:var(--gap)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 64px;align-items:end;margin-bottom:36px}
+.shot{border:1px solid #3a3a3a;width:100%;height:auto}
+.list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 48px;margin-top:44px}
+.list p{margin-top:6px}
+
+/* l'orange de la maquette d'origine : il ne suit pas la couleur choisie */
+.jux{margin-top:var(--gap);padding-block:clamp(56px,8vw,110px);background:var(--mockup);color:#151515}
+.jux h2,.jux h3,.jux a{color:#0b0b0b}
+.jux h2{font-size:clamp(38px,6.6vw,88px)}
+.jux a{text-decoration-color:currentColor}
+.jux .head{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 64px;align-items:end}
+.jux .lead{font-size:19px}
+.jux :focus-visible{outline-color:#000}
+.links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-block:44px 56px;background:#151515}
+.links a{display:block;padding:24px;color:#fff;text-decoration:none}
+.links a+a{border-left:1px solid #444}
+.links a:hover{background:#000}
+.links b{display:block;font-size:20px;line-height:1.3}
+.links span{color:#c4c4c4}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 64px}
+.split ul,.plain{margin:14px 0 0;padding-left:20px}
+.split li,.plain li{margin-bottom:8px}
+.fine{margin-top:44px;font-size:16px}
+
+.dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bar);border:1px solid #3a3a3a;margin-top:36px}
+.dl>div{padding:clamp(22px,3vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+.dl>div+div{border-left:1px solid #3a3a3a}
+.dl h3{font-size:30px}
+.dl .plain{margin:0}
+footer{margin-top:var(--gap);border-top:1px solid var(--rule);padding-block:36px 56px;font-size:15px}
+footer .wrap{display:grid;gap:14px}
+footer p{max-width:90ch}
+
+@media(max-width:820px){
+ .intro,.two,.jux .head,.links,.split,.dl{grid-template-columns:minmax(0,1fr)}
+ .links a+a,.dl>div+div{border-left:0;border-top:1px solid #444}
+ .list{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+ nav .hide{display:none}
+}
+@media(max-width:560px){
+ .list{grid-template-columns:minmax(0,1fr)}
+ .player{margin-inline:-20px;border-inline:0}
+ .ctl{gap:6px;padding-inline:8px}.ctl .jump,#dur{display:none!important}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav class="wrap">
+  <a class="logo" href="#top" aria-label="RLC"><svg viewBox="22 0 252 120" aria-hidden="true"><path d="M60 8V22M45 22H75M30 42H90M56 22L36 110M64 22L84 110M45.5 80H74.5" fill="none" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M162.1 69.6 L162.1 90.0 L150.2 90.0 L150.2 72.3 L144.9 66.4 L125.7 66.4 L125.7 90.0 L113.7 90.0 L113.7 28.4 L152.4 28.4 L161.8 37.9 L161.8 56.6 L155.8 62.6 L162.1 69.6 M125.7 56.6 L146.9 56.6 L150.0 53.5 L150.0 41.5 L146.9 38.4 L125.7 38.4 L125.7 56.6 M173.1 28.4 L185.1 28.4 L185.1 79.9 L215.9 79.9 L215.9 90.0 L173.1 90.0 L173.1 28.4 M220.3 79.9 L220.3 38.5 L230.4 28.4 L260.5 28.4 L270.4 38.3 L270.4 47.8 L258.5 47.8 L258.5 42.7 L254.3 38.6 L236.7 38.6 L232.2 43.1 L232.2 75.3 L236.7 79.8 L254.3 79.8 L258.5 75.7 L258.5 70.6 L270.4 70.6 L270.4 80.1 L260.5 90.0 L230.4 90.0 L220.3 79.9" fill="#fff"/></svg></a>
+  <a class="hide" href="#design">Juxtopposed</a>
+  <a class="hide" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span></a>
+  <a href="https://github.com/dimitrimabom/RLC">GitHub</a>
+  <button id="lang"><span lang="en">Français</span><span lang="fr">English</span></button>
+</nav>
+
+<main id="top">
+<div class="wrap">
+  <div class="intro">
+    <h1><span lang="en">RLC plays your videos and your music.</span><span lang="fr">RLC lit vos vidéos et votre musique.</span></h1>
+    <div>
+      <p lang="en">A free, open source player for Windows and Linux. Its design is based on <a href="#design">VLC Redesign by Juxtopposed</a>.</p>
+      <p lang="fr">Un lecteur libre et gratuit pour Windows et Linux. Son design part de <a href="#design">VLC Redesign, de Juxtopposed</a>.</p>
+      <div class="acts">
+        <a class="get" id="main" href="#download"><span lang="en">Download RLC</span><span lang="fr">Télécharger RLC</span></a>
+        <span>Version 0.5.0</span>
+      </div>
+    </div>
+  </div>
+
+  <figure class="player" id="player">
+    <div class="top">
+      <img src="mark.svg" alt="" id="mk"><span>Waves.mp4</span>
+      <button class="i" id="full" data-en="Full screen" data-fr="Plein écran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 6H6V9.6M14.4 6H18V9.6M18 14.4V18H14.4M9.6 18H6V14.4"/></svg></button>
+    </div>
+    <div class="screen" id="screen">
+      <video id="v" src="waves.mp4" poster="img/poster.webp" muted playsinline loop preload="metadata"></video>
+      <div id="hole"><p lang="en">Playing in the small window</p><p lang="fr">Lecture dans la petite fenêtre</p></div>
+    </div>
+    <div class="ctl">
+      <button class="i jump" data-jump="-5" data-en="Back 5 seconds" data-fr="Reculer de 5 secondes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10C19.5714 8 17.4286 4 12.2857 4C7.14286 4 5.42857 8 4.57143 10M9.71429 8.5L4.57143 10L2 6.5"/><text x="12" y="19.5" text-anchor="middle" font-size="10" fill="currentColor" stroke="none">5</text></svg></button>
+      <button id="play" data-en="Play or pause" data-fr="Lecture ou pause"><svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path id="pp" d=""/></svg></button>
+      <button class="i jump" data-jump="5" data-en="Forward 5 seconds" data-fr="Avancer de 5 secondes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10C4.42857 8 6.57143 4 11.7143 4C16.8571 4 18.5714 8 19.4286 10M14.2857 8.5L19.4286 10L22 6.5"/><text x="12" y="19.5" text-anchor="middle" font-size="10" fill="currentColor" stroke="none">5</text></svg></button>
+      <span class="time" id="now">00:00:00</span>
+      <div id="seek" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0" data-en="Position" data-fr="Position"><div id="fill"></div><div id="knob"></div><div id="peek"><video id="pv" muted playsinline preload="none"></video><span id="pt"></span></div></div>
+      <span class="time" id="dur">00:00:40</span>
+    </div>
+  </figure>
+  <div id="mini"><button class="i" id="x" data-en="Close the small window" data-fr="Fermer la petite fenêtre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 7L17 17M17 7L7 17"/></svg></button></div>
+
+  <div class="tints">
+    <p lang="en">This player works: play it, hover the bar to preview, pick a color. RLC has the same ten.</p>
+    <p lang="fr">Ce lecteur marche : lancez-le, survolez la barre pour un aperçu, changez la couleur. RLC propose les dix mêmes.</p>
+    <div id="sw"></div>
+  </div>
+</div>
+
+<section class="wrap">
+  <div class="two">
+    <h2><span lang="en">Music gets a picture too</span><span lang="fr">La musique aussi a son image</span></h2>
+    <p lang="en">The glow around the cover follows the beat. The bar shows the real waveform of the song, so you can see where it gets loud.</p>
+    <p lang="fr">Le halo autour de la pochette suit le rythme. La barre montre la vraie forme du son : on voit où le morceau devient fort.</p>
+  </div>
+  <img class="shot" src="img/music.webp" width="1600" height="900" loading="lazy" alt="RLC playing a song, with a blue glow around the cover">
+</section>
+
+<section class="wrap">
+  <div class="two">
+    <h2><span lang="en">Everything you own, in one library</span><span lang="fr">Tous vos fichiers dans une bibliothèque</span></h2>
+    <p lang="en">Choose your folders once. RLC sorts videos and songs, remembers where you stopped and finds a file as you type.</p>
+    <p lang="fr">Choisissez vos dossiers une fois. RLC range vidéos et morceaux, retient où vous en étiez et trouve un fichier pendant que vous tapez.</p>
+  </div>
+  <img class="shot" id="lib" src="img/library-en.webp" width="1600" height="900" loading="lazy" alt="The RLC library: continue watching, recently added, listen again">
+  <div class="list">
+    <div><h3 lang="en">Small window</h3><h3 lang="fr">Petite fenêtre</h3><p lang="en">Only the picture, always on top. Play the video above and scroll down to see it.</p><p lang="fr">Seulement l'image, toujours visible. Lancez la vidéo du haut et descendez pour la voir.</p></div>
+    <div><h3 lang="en">Subtitles</h3><h3 lang="fr">Sous-titres</h3><p lang="en">Change their delay, size and color while you watch.</p><p lang="fr">Décalage, taille et couleur se règlent pendant la lecture.</p></div>
+    <div><h3 lang="en">Sound and picture</h3><h3 lang="fr">Son et image</h3><p lang="en">Equalizer, same volume from one file to the next, picture settings, speed.</p><p lang="fr">Égaliseur, même volume d'un fichier à l'autre, réglages de l'image, vitesse.</p></div>
+    <div><h3 lang="en">Conversion</h3><h3 lang="fr">Conversion</h3><p lang="en">To MP4, MKV, MP3, M4A or WAV.</p><p lang="fr">Vers MP4, MKV, MP3, M4A ou WAV.</p></div>
+    <div><h3 lang="en">Network</h3><h3 lang="fr">Réseau</h3><p lang="en">Paste the address of a stream or a playlist.</p><p lang="fr">Collez l'adresse d'un flux ou d'une playlist.</p></div>
+    <div><h3 lang="en">Shortcuts</h3><h3 lang="fr">Raccourcis</h3><p lang="en">Every key can be changed. In English and French.</p><p lang="fr">Chaque touche peut être changée. En français et en anglais.</p></div>
+  </div>
+</section>
+
+<section class="jux" id="design">
+  <div class="wrap">
+    <div class="head"><h2><span lang="en">The design comes from Juxtopposed</span><span lang="fr">Le design vient de Juxtopposed</span></h2>
+    <p class="lead" lang="en">Juxtopposed imagined a new face for VLC and shared the mockup with everyone. I started from it, changed some things, and turned it into a player you can install. The orange of this block is the one from the mockup.</p>
+    <p class="lead" lang="fr">Juxtopposed a imaginé un nouveau visage pour VLC et partagé sa maquette avec tout le monde. Je suis parti de là, j'ai modifié des choses, et j'en ai fait un lecteur qui s'installe. L'orange de ce bloc est celui de la maquette.</p>
+    </div>
+    <div class="links">
+      <a href="https://www.youtube.com/watch?v=ERFeOgqk324"><b>I Redesigned VLC After 25 Years</b><span lang="en">The video, on YouTube</span><span lang="fr">La vidéo, sur YouTube</span></a>
+      <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign"><b>VLC Redesign</b><span lang="en">The mockup, on Figma</span><span lang="fr">La maquette, sur Figma</span></a>
+      <a href="https://www.youtube.com/@juxtopposed"><b>@juxtopposed</b><span lang="en">The YouTube channel</span><span lang="fr">La chaîne YouTube</span></a>
+    </div>
+    <div class="split">
+      <div>
+        <h3 lang="en">From the mockup</h3><h3 lang="fr">Ce qui vient de la maquette</h3>
+        <ul lang="en"><li>The layout of the player, the panels and the library</li><li>The dark look and nine of the ten theme colors</li><li>The interface icons</li></ul>
+        <ul lang="fr"><li>La disposition du lecteur, des panneaux et de la bibliothèque</li><li>Le style sombre et neuf des dix couleurs du thème</li><li>Les icônes de l'interface</li></ul>
+      </div>
+      <div>
+        <h3 lang="en">What I changed</h3><h3 lang="fr">Ce que j'ai changé</h3>
+        <ul lang="en"><li>The name, the logo and the typeface</li><li>Sky blue as the starting color</li><li>The glow that follows the music</li><li>The small window, reduced to the picture</li></ul>
+        <ul lang="fr"><li>Le nom, le logo et la police</li><li>Le bleu ciel comme couleur de départ</li><li>Le halo qui suit la musique</li><li>La petite fenêtre, réduite à l'image</li></ul>
+      </div>
+    </div>
+    <p class="fine" lang="en">Juxtopposed did not make RLC and has not endorsed it.</p>
+    <p class="fine" lang="fr">Juxtopposed n'a pas réalisé RLC et ne l'a pas approuvé.</p>
+  </div>
+</section>
+
+<section class="wrap" id="claude">
+  <div class="two" style="align-items:start;margin:0">
+    <h2><span lang="en">Made with Claude Code</span><span lang="fr">Fait avec Claude Code</span></h2>
+    <div>
+      <p lang="en">The code of RLC, and this page, were written with Claude Code, the AI coding tool from Anthropic. I decide what RLC should do, I try each version and I ask for corrections.</p>
+      <p lang="fr">Le code de RLC, et cette page, ont été écrits avec Claude Code, l'outil de programmation par IA d'Anthropic. Je décide de ce que RLC doit faire, j'essaie chaque version et je demande des corrections.</p>
+      <p lang="en" style="margin-top:14px">All of it is public: <a href="https://github.com/dimitrimabom/RLC">read the code on GitHub</a>.</p>
+      <p lang="fr" style="margin-top:14px">Tout est public : <a href="https://github.com/dimitrimabom/RLC">lisez le code sur GitHub</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="download">
+  <h2><span lang="en">Download RLC 0.5.0</span><span lang="fr">Télécharger RLC 0.5.0</span></h2>
+  <div class="dl">
+    <div>
+      <h3>Windows</h3>
+      <p lang="en">Windows 10 and 11, 64-bit. 25 MB.</p><p lang="fr">Windows 10 et 11, 64 bits. 25 Mo.</p>
+      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.5.0/RLC-Setup-0.5.0.exe"><span lang="en">Download for Windows</span><span lang="fr">Télécharger pour Windows</span></a>
+      <ul class="plain" lang="en"><li>Nothing else to install, no administrator rights.</li><li>The installer is not signed yet. If Windows shows a warning, choose “More info”, then “Run anyway”.</li></ul>
+      <ul class="plain" lang="fr"><li>Rien d'autre à installer, pas besoin des droits d'administrateur.</li><li>L'installateur n'est pas encore signé. Si Windows affiche un avertissement, choisissez « Informations complémentaires », puis « Exécuter quand même ».</li></ul>
+    </div>
+    <div>
+      <h3>Linux</h3>
+      <p lang="en">Ubuntu 22.04, Debian 12, Fedora 36 or later, 64-bit Intel or AMD. 75 MB.</p><p lang="fr">Ubuntu 22.04, Debian 12, Fedora 36 ou plus récent, 64 bits Intel ou AMD. 75 Mo.</p>
+      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.5.0/RLC-0.5.0-x86_64.AppImage"><span lang="en">Download for Linux</span><span lang="fr">Télécharger pour Linux</span></a>
+      <ul class="plain" lang="en"><li>One file. Allow it to run in its properties, then double-click it.</li><li>First Linux version, tested on Ubuntu 22.04 only: <a href="https://github.com/dimitrimabom/RLC/issues/new/choose">tell me how it goes</a>.</li></ul>
+      <ul class="plain" lang="fr"><li>Un seul fichier. Autorisez son exécution dans ses propriétés, puis double-cliquez dessus.</li><li>Première version Linux, essayée sur Ubuntu 22.04 seulement : <a href="https://github.com/dimitrimabom/RLC/issues/new/choose">dites-moi ce que ça donne</a>.</li></ul>
+    </div>
+  </div>
+  <p style="margin-top:22px" lang="en">Not there yet: macOS, online subtitle search, recording, discs and a light theme. <a href="https://github.com/dimitrimabom/RLC/releases/latest">Release notes and checksums</a></p>
+  <p style="margin-top:22px" lang="fr">Pas encore là : macOS, recherche de sous-titres en ligne, enregistrement, disques et thème clair. <a href="https://github.com/dimitrimabom/RLC/releases/latest">Notes de version et empreintes</a></p>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <p lang="en">Design based on <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign">VLC Redesign</a> by <a href="https://www.youtube.com/@juxtopposed">Juxtopposed</a>. Playback by libVLC, from VideoLAN. Interface built with Rust and Slint. Free software under the GNU GPL 3.</p>
+  <p lang="fr">Design d'après <a href="https://www.figma.com/community/file/1691465999134370980/vlc-redesign">VLC Redesign</a> de <a href="https://www.youtube.com/@juxtopposed">Juxtopposed</a>. Lecture par libVLC, de VideoLAN. Interface en Rust avec Slint. Logiciel libre sous licence GNU GPL 3.</p>
+  <p lang="en">RLC is independent from VideoLAN and Juxtopposed. “VLC” is a trademark of VideoLAN.</p>
+  <p lang="fr">RLC est indépendant de VideoLAN et de Juxtopposed. « VLC » est une marque de VideoLAN.</p>
+</div></footer>
+
+<script>
+{
+const $=i=>document.getElementById(i), root=document.documentElement;
+const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
+
+// couleurs du thème, celles de RLC
+const TINTS=[['#38BDF8','Sky blue','Bleu ciel'],['#D37918','Orange','Orange'],['#E15032','Red','Rouge'],['#C49E23','Yellow','Jaune'],['#19A234','Green','Vert'],['#18AAD3','Cyan','Cyan'],['#185DD3','Blue','Bleu'],['#8E42FF','Purple','Violet'],['#F052B3','Pink','Rose'],['#AFAFAF','Gray','Gris']];
+$('sw').innerHTML=TINTS.map(([c,en,fr])=>`<button style="--c:${c}" data-c="${c}" data-en="${en}" data-fr="${fr}"></button>`).join('');
+const mark=c=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M60 8V22M45 22H75M30 42H90M56 22L36 110M64 22L84 110M45.5 80H74.5"/></svg>`;
+function tint(c){
+  if(!TINTS.some(t=>t[0]===c))c=TINTS[0][0];
+  root.style.setProperty('--accent',c);
+  root.style.setProperty('--on',/185DD3|8E42FF/.test(c)?'#fff':'#151515');
+  document.querySelector('.logo path').style.stroke=c;
+  $('mk').src='data:image/svg+xml,'+encodeURIComponent(mark(c));
+  for(const b of $('sw').children)b.setAttribute('aria-pressed',b.dataset.c===c);
+}
+$('sw').onclick=e=>{const c=e.target.dataset?.c;if(c){tint(c);keep('tint',c)}};
+
+// langue
+function lang(l){
+  root.lang=l;$('lib').src=`img/library-${l}.webp`;
+  document.title=l==='fr'?'RLC, un lecteur pour Windows et Linux':'RLC, a media player for Windows and Linux';
+  for(const b of document.querySelectorAll('[data-en]')){b.setAttribute('aria-label',b.dataset[l]);if(b.id!=='seek')b.title=b.dataset[l]}
+}
+$('lang').onclick=()=>{const l=root.lang==='fr'?'en':'fr';lang(l);keep('lang',l)};
+
+// lecteur
+const v=$('v'),pv=$('pv'),two=n=>String(n).padStart(2,'0');
+const clock=s=>`${two(s/3600|0)}:${two((s/60|0)%60)}:${two((s|0)%60)}`, len=()=>v.duration||40;
+const PLAY='M8 16.9554V7.04464C8 6.21249 8.95708 5.7444 9.61394 6.25529L15.9851 11.2106C16.4999 11.611 16.4999 12.389 15.9851 12.7894L9.61394 17.7447C8.95708 18.2556 8 17.7875 8 16.9554Z', PAUSE='M8 17V7H10V17H8ZM14 17V7H16V17H14Z';
+let raf=0;
+function draw(){
+  const t=v.currentTime,p=t/len()*100;
+  $('fill').style.width=`calc(${p}% - 2px)`;$('knob').style.left=`clamp(3px,${p}%,calc(100% - 6px))`;
+  $('now').textContent=clock(t);$('seek').setAttribute('aria-valuenow',Math.round(t));$('seek').setAttribute('aria-valuetext',clock(t));
+}
+const loop=()=>{draw();raf=requestAnimationFrame(loop)};
+const icon=()=>$('pp').setAttribute('d',v.paused?PLAY:PAUSE);
+const toggle=()=>v.paused?v.play().catch(()=>{}):v.pause();
+const go=t=>{v.currentTime=Math.min(Math.max(t,0),len()-.05);draw()};
+v.onplay=()=>{icon();cancelAnimationFrame(raf);loop();place()};
+v.onpause=()=>{icon();cancelAnimationFrame(raf);draw()};
+v.onseeked=draw;v.onloadedmetadata=()=>{$('dur').textContent=clock(len());$('seek').setAttribute('aria-valuemax',Math.round(len()))};
+$('play').onclick=toggle;
+const full=()=>document.fullscreenElement?document.exitFullscreen():$('player').requestFullscreen?$('player').requestFullscreen().catch(()=>{}):v.webkitEnterFullscreen?.();
+$('full').onclick=full;
+// comme dans RLC : un clic sur l'image ne met pas en pause, un double clic donne le plein écran ; à l'arrêt, un clic lance
+$('screen').onclick=()=>{if(v.paused)toggle()};
+$('screen').ondblclick=full;
+for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>go(v.currentTime+ +b.dataset.jump);
+const bar=$('seek'),at=e=>{const r=bar.getBoundingClientRect();return Math.min(Math.max((e.clientX-r.left)/r.width,0),1)};
+let down=false,want=null;
+const peek=e=>{
+  const p=at(e),w=bar.clientWidth,x=Math.min(Math.max(p*w,95),Math.max(w-95,95));
+  if(!pv.src){pv.preload='auto';pv.src='waves.mp4'}
+  $('peek').classList.add('on');$('peek').style.left=x+'px';$('pt').textContent=clock(p*len());
+  want=p*len();if(!pv.seeking){pv.currentTime=want;want=null}
+};
+pv.onseeked=()=>{if(want!==null){pv.currentTime=want;want=null}};
+bar.onpointerdown=e=>{down=true;bar.setPointerCapture(e.pointerId);go(at(e)*len())};
+bar.onpointermove=e=>{if(e.pointerType==='mouse')peek(e);if(down)go(at(e)*len())};
+bar.onpointerup=bar.onpointercancel=()=>{down=false};
+bar.onpointerleave=()=>$('peek').classList.remove('on');
+bar.onkeydown=e=>{const k={ArrowLeft:-5,ArrowRight:5}[e.key];if(k){e.preventDefault();go(v.currentTime+k)}};
+
+// petite fenêtre : la vidéo en cours suit quand le lecteur sort de l'écran
+let away=false;
+function place(){
+  const out=away&&!v.paused&&!document.fullscreenElement, now=document.body.classList.contains('out');
+  if(out===now)return;
+  const t=v.currentTime,run=!v.paused;
+  document.body.classList.toggle('out',out);
+  if(out)$('mini').prepend(v);else $('screen').prepend(v);
+  if(Math.abs(v.currentTime-t)>.3)v.currentTime=t;
+  if(run)v.play().catch(()=>{});
+}
+const seen=new IntersectionObserver(([e])=>{away=!e.isIntersecting;if(!away||!v.paused)place();if(!away&&document.body.classList.contains('out'))place()});
+seen.observe($('screen'));
+$('x').onclick=()=>{v.pause();document.body.classList.remove('out');$('screen').prepend(v)};
+$('mini').addEventListener('click',e=>{if(e.target===v)$('top').scrollIntoView()});
+
+// le bouton du haut donne directement le bon fichier
+const ua=navigator.userAgent,files=document.querySelectorAll('.dl .get');
+if(/Windows/.test(ua))$('main').href=files[0].href;else if(/Linux/.test(ua)&&!/Android/.test(ua))$('main').href=files[1].href;
+
+lang(keep('lang')||(/^fr/i.test(navigator.language)?'fr':'en'));tint(keep('tint')||TINTS[0][0]);icon();draw();
+}
+</script>
+</body>
+</html>
