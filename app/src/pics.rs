@@ -1,16 +1,22 @@
 //! Vignettes de la bibliothèque, préparées hors du fil de l'interface à la taille exacte de l'écran, coins arrondis compris.
 use crate::art;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Hash, Eq, PartialEq, Clone)]
 pub struct Pic { pub thumb: String, pub name: String, pub audio: bool, pub kind: u8, pub w: u32, pub h: u32, pub r: u32 }      // kind : 0 couverture, 1 fichier abîmé, 2 playlist
+/// Photos des genres, toutes du domaine public (voir `setup/licenses/LISEZMOI.txt`).
+const GENRES: [(&str, &[u8]); 6] = [("Rap", include_bytes!("../ui/genres/rap.jpg")), ("R&B", include_bytes!("../ui/genres/rnb.jpg")), ("Pop", include_bytes!("../ui/genres/pop.jpg")),
+    ("Afro", include_bytes!("../ui/genres/afro.jpg")), ("Trap", include_bytes!("../ui/genres/trap.jpg")), ("Dance", include_bytes!("../ui/genres/dance.jpg"))];
+/// Adresse de la photo d'un genre, s'il en a une.
+pub fn genre(name: &str) -> Option<String> { GENRES.iter().find(|g| g.0.eq_ignore_ascii_case(name)).map(|g| format!("genre:{}", g.0)) }
+fn load(p: &str) -> Option<image::DynamicImage> { match p.strip_prefix("genre:") { Some(n) => image::load_from_memory(GENRES.iter().find(|g| g.0 == n)?.1).ok(), None => crate::vlc::picture(p) } }
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 #[derive(Default)]
 struct Desk { todo: Mutex<Vec<Pic>>, wake: Condvar, done: Mutex<Vec<(Pic, Pixels)>> }
-pub struct Pics { desk: Arc<Desk>, ready: RefCell<HashMap<Pic, Option<Image>>> }
+pub struct Pics { desk: Arc<Desk>, ready: RefCell<HashMap<Pic, (Option<Image>, u64)>>, turn: Cell<u64> }
 
 impl Pics {
     pub fn new(tell: impl Fn() + Send + Clone + 'static) -> Pics {
@@ -24,22 +30,30 @@ impl Pics {
                 tell();
             });
         }
-        Pics { desk, ready: Default::default() }
+        Pics { desk, ready: Default::default(), turn: Default::default() }
     }
-    /// Image prête, ou rien pour l'instant : elle est alors demandée.
-    pub fn get(&self, p: Pic) -> Image {
+    /// Image prête, ou rien pour l'instant : elle est alors demandée. `soon` : pas encore à l'écran, elle passe après les autres.
+    pub fn get(&self, p: Pic, soon: bool) -> Image {
         let mut m = self.ready.borrow_mut();
-        if let Some(i) = m.get(&p) { return i.clone().unwrap_or_default() }
-        if m.len() > 400 { m.retain(|_, v| v.is_none()) }
-        m.insert(p.clone(), None);
-        self.desk.todo.lock().unwrap().push(p);
+        let now = self.turn.get() + 1;
+        self.turn.set(now);
+        if let Some((i, used)) = m.get_mut(&p) {
+            *used = now;
+            // demandée d'avance et déjà à l'écran : elle passe devant
+            if i.is_none() && !soon { let mut l = self.desk.todo.lock().unwrap(); if let Some(k) = l.iter().position(|x| *x == p) { let x = l.remove(k); l.push(x) } }
+            return i.clone().unwrap_or_default()
+        }
+        // trop d'images : seules les plus anciennes partent, jamais celles de l'écran
+        if m.len() > 400 { let mut l: Vec<u64> = m.values().filter(|v| v.0.is_some()).map(|v| v.1).collect(); l.sort_unstable(); if let Some(&old) = l.get(l.len() / 4) { m.retain(|_, v| v.0.is_none() || v.1 > old) } }
+        m.insert(p.clone(), (None, now));
+        { let mut l = self.desk.todo.lock().unwrap(); if soon { l.insert(0, p) } else { l.push(p) } }
         self.desk.wake.notify_one();
         Image::default()
     }
     /// Range ce qui vient d'être fini ; vrai s'il y a du nouveau.
     pub fn collect(&self) -> bool {
         let l = std::mem::take(&mut *self.desk.done.lock().unwrap());
-        for (p, px) in &l { self.ready.borrow_mut().insert(p.clone(), Some(Image::from_rgba8_premultiplied(px.clone()))); }
+        for (p, px) in &l { let now = self.turn.get(); self.ready.borrow_mut().insert(p.clone(), (Some(Image::from_rgba8_premultiplied(px.clone())), now)); }
         !l.is_empty()
     }
 }
@@ -57,7 +71,17 @@ fn paint(p: &Pic) -> Option<Pixels> {
     Some(Pixels::clone_from_slice(map.data(), p.w, p.h))
 }
 fn photo(p: &Pic) -> Option<Pixels> {
-    let i = image::open(&p.thumb).ok()?.resize_to_fill(p.w, p.h, image::imageops::FilterType::Triangle).to_rgb8();
+    let fit = |s: &str, w, h| Some(load(s)?.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgb8());
+    let l: Vec<&str> = p.thumb.split('\n').collect();
+    let i = if l.len() < 4 { fit(l[0], p.w, p.h)? } else {
+        // quatre images en carré
+        let (a, b, mut all) = (p.w / 2, p.h / 2, image::RgbImage::new(p.w, p.h));
+        for (k, s) in l[..4].iter().enumerate() {
+            let (x, y) = (if k % 2 == 0 { 0 } else { a }, if k < 2 { 0 } else { b });
+            image::imageops::replace(&mut all, &fit(s, if x == 0 { a } else { p.w - a }, if y == 0 { b } else { p.h - b })?, x as i64, y as i64);
+        }
+        all
+    };
     let (w, h, r) = (p.w as f32, p.h as f32, p.r as f32);
     let mut out = Vec::with_capacity((p.w * p.h * 4) as usize);
     for (x, y, c) in i.enumerate_pixels() {

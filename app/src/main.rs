@@ -59,6 +59,17 @@ fn natural(s: &str) -> Vec<(u64, String)> {
     out
 }
 thread_local! { static HERE: RefCell<Option<Rc<App>>> = const { RefCell::new(None) }; }
+/// Tout ce que l'écran montre d'une pochette : la petite, celle du halo, sa lumière et le fond.
+type Sleeve = (slint::SharedPixelBuffer<slint::Rgb8Pixel>, pulse::Pixels, pulse::Pixels, u32);
+fn sleeve_of(i: &image::DynamicImage) -> Sleeve {
+    let small = if i.width().max(i.height()) > 720 { i.thumbnail(720, 720) } else { i.clone() }.to_rgb8();
+    let (light, dark) = pulse::glow(&i.thumbnail(240, 240).to_rgba8(), 1.0);
+    (slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), small.width(), small.height()), pulse::sleeve(i), light, dark)
+}
+fn dress_song(ui: &Main, (cover, sleeve, light, dark): Sleeve) {
+    ui.set_cover(Image::from_rgb8(cover)); ui.set_sleeve(Image::from_rgba8_premultiplied(sleeve)); ui.set_glow(Image::from_rgba8_premultiplied(light));
+    ui.set_pictured(true); ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | dark));
+}
 /// Halo de la musique en cours : mesures du son, dessins préparés, horloge.
 #[derive(Default)]
 struct Halo { beats: RefCell<Vec<[f32; 2]>>, rings: RefCell<Vec<Image>>, clock: RefCell<pulse::Clock>, now: Cell<[f32; 2]>, turn: Cell<f32>, timer: Timer }
@@ -192,6 +203,11 @@ impl App {
         ui.set_levels(ModelRc::default());
         self.halo.beats.borrow_mut().clear(); self.halo.rings.borrow_mut().clear(); self.halo.clock.borrow_mut().stop();
         ui.set_ring(Image::default()); ui.set_glow(Image::default()); ui.set_pictured(false);
+        // la pochette déjà connue de la bibliothèque est là tout de suite ; VLC donnera la grande ensuite
+        if audio {
+            let known = self.shelf.lib.read().media.get(&*p.to_string_lossy()).map(|m| m.thumb.clone()).filter(|t| !t.is_empty());
+            if let Some(i) = known.and_then(|t| vlc::picture(&t)) { dress_song(&ui, sleeve_of(&i)) }
+        }
         ui.set_peek_pic(Image::default());
         ui.set_has_media(true);
         ui.set_video_shown(false);
@@ -612,12 +628,12 @@ impl App {
             if !a.is_empty() { ui.set_artist(a.into()) }
         }
         if ui.get_audio() && playing && !self.art.get() {
-            if let Some((i, p)) = self.vlc().artwork().and_then(|p| Some((Image::load_from_path(Path::new(&p)).ok()?, p))) {
-                ui.set_cover(i); self.art.set(true);
+            if let Some(p) = self.vlc().artwork() {
+                self.art.set(true);
                 let (job, weak, id) = (self.job.clone(), self.ui.clone(), self.job.load(SeqCst));
-                std::thread::spawn(move || if let Some(i) = image::ImageReader::open(p).ok().and_then(|r| r.with_guessed_format().ok()?.decode().ok()) {
-                    let ((light, dark), sleeve) = (pulse::glow(&i.thumbnail(240, 240).to_rgba8(), 1.0), pulse::sleeve(&i));
-                    let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { ui.set_glow(Image::from_rgba8_premultiplied(light)); ui.set_sleeve(Image::from_rgba8_premultiplied(sleeve)); ui.set_pictured(true); ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | dark)) });
+                std::thread::spawn(move || if let Some(i) = vlc::picture(&p) {
+                    let s = sleeve_of(&i);
+                    let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { dress_song(&ui, s) });
                 });
             }
         }

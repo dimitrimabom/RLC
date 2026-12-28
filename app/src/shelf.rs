@@ -163,13 +163,20 @@ impl App {
         let new: Vec<Tile> = l[range.0..range.1].iter().enumerate().filter(|(_, (_, r))| r[2] > 0.0).map(|(n, (i, r))| {
             let pack = i.kind == "folder";
             let (w, h) = if !grid { (32.0, 32.0) } else if i.kind == "video" { (316.0, 177.75) } else { (200.0, 200.0) };
-            let pic = |thumb: &str, name: &str, audio, kind, w, h, r| s.pics.get(Pic { thumb: thumb.into(), name: name.into(), audio, kind, w: px(w), h: px(h), r: px(r) });
+            let pic = |thumb: &str, name: &str, audio, kind, w, h, r| s.pics.get(Pic { thumb: thumb.into(), name: name.into(), audio, kind, w: px(w), h: px(h), r: px(r) }, false);
             let inner = |k: usize| if !grid { Image::default() } else { let n = i.inner.len(); if n <= k { return Image::default() } let (p, a, t) = &i.inner[n - 1 - k]; let h = if k == 0 { 66.0 } else { 60.0 }; pic(t, &base(p), *a, 0, if *a { h } else if k == 0 { 90.0 } else { 84.0 }, h, 7.0) };
             Tile { id: (range.0 + n) as i32, kind: if i.kind != "head" && !grid { "line" } else { i.kind }.into(), name: i.name.as_str().into(), sub: i.sub.as_str().into(), x: r[0], y: r[1], w: r[2], h: r[3],
-                pic: if i.kind == "head" || pack && grid { Image::default() } else if pack { self.ico("folder_duo") } else { pic(&i.thumb, &i.name, i.kind != "video", if i.bad { 1 } else if i.kind == "playlist" { 2 } else { 0 }, w, h, if grid { 12.0 } else { 3.0 }) },
+                pic: if i.kind == "head" || pack && grid { Image::default() } else if pack { self.ico("folder_duo") } else { pic(&i.thumb, &i.name, i.kind != "video", if i.bad { 1 } else if i.kind == "playlist" { 2 } else { 0 }, w, h, if i.round { w / 2.0 } else if grid { 12.0 } else { 3.0 }) }, round: i.round,
                 c: inner(0), b: inner(1), a: inner(2), n: i.inner.len() as i32, music: i.inner.first().is_some_and(|x| x.1), ground: Color::from_argb_encoded(0xff000000 | if i.inner.is_empty() { 0x161a20 } else { crate::art::ground(&i.name) }), progress: i.progress, seen: i.seen, now: !now.is_empty() && i.place == now, pack }
         }).collect();
         if same && s.tiles.row_count() == new.len() { for (i, t) in new.into_iter().enumerate() { if s.tiles.row_data(i).as_ref() != Some(&t) { s.tiles.set_row_data(i, t) } } } else { s.tiles.set_vec(new) }
+        // les images des deux écrans voisins se préparent d'avance : en défilant, elles sont déjà là
+        let far = 2.0 * ui.get_lib_h();
+        for (n, (i, r)) in l.iter().enumerate() {
+            if (range.0..range.1).contains(&n) || r[2] <= 0.0 || r[1] + r[3] < top - far || r[1] > bottom + far || !matches!(i.kind, "video" | "audio" | "group") { continue }
+            let (w, h, c) = if !grid { (32.0, 32.0, 3.0) } else if i.kind == "video" { (316.0, 177.75, 12.0) } else { (200.0, 200.0, 12.0) };
+            s.pics.get(Pic { thumb: i.thumb.clone(), name: i.name.clone(), audio: i.kind != "video", kind: if i.bad { 1 } else { 0 }, w: px(w), h: px(h), r: px(if i.round { w / 2.0 } else { c }) }, true);
+        }
     }
     /// La vidéo continue dans la petite carte, sauf si un menu ou une boîte passe devant.
     pub fn card(&self) {

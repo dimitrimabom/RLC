@@ -35,6 +35,7 @@ pub struct Data {
     pub folders: BTreeSet<String>, pub files: BTreeSet<String>, pub media: BTreeMap<String, Media>,
     pub titles: BTreeMap<String, String>,                              // noms donnés aux adresses
     pub lists: Vec<List>, pub pins: Vec<String>, pub visits: BTreeMap<String, (u32, i64)>,
+    pub look: u32,                                                      // façon de lire les fichiers : si elle change, on relit ce qui en dépend
 }
 pub struct Library { data: Mutex<Data>, pub stamp: AtomicU64, pub scanning: AtomicBool, again: AtomicBool, dirty: AtomicBool, pub busy: AtomicBool, pub new: bool }
 
@@ -51,6 +52,8 @@ pub fn thumbs() -> PathBuf { store::dir().join("thumbs") }
 pub fn thumb_of(p: &str) -> PathBuf { thumbs().join(format!("{:016x}.jpg", p.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)))) }
 
 impl Data {
+    /// Ajoute le dossier Musique du système, s'il existe et n'est pas déjà suivi.
+    pub fn add_music(&mut self) { let m = sys::music(); if Path::new(&m).is_dir() && !self.folders.iter().any(|r| inside(&m, r)) { self.folders.insert(m); } }
     /// Met des lieux dans la colonne de gauche ; combien sont nouveaux.
     pub fn pin(&mut self, l: Vec<String>) -> usize { let n = self.pins.len(); for p in l { if !self.pins.contains(&p) { self.pins.push(p) } } self.pins.len() - n }
     pub fn favorite(&self, p: &str) -> bool { self.lists.iter().any(|l| l.name == FAVS && l.items.iter().any(|x| x == p)) }
@@ -68,7 +71,13 @@ impl Library {
         let f = std::fs::read(store::dir().join("library.json"));
         let new = f.is_err();
         let data = f.ok().and_then(|b| match serde_json::from_slice(&b) { Ok(d) => Some(d), Err(_) => { let _ = std::fs::copy(store::dir().join("library.json"), store::dir().join("library-abime.json")); None } }).unwrap_or_default();
-        Arc::new(Library { data: Mutex::new(data), stamp: AtomicU64::new(1), scanning: false.into(), again: false.into(), dirty: false.into(), busy: false.into(), new })
+        let mut data: Data = data;
+        // jusqu'à la 0.5.1, des pochettes étaient manquées : ces morceaux sont relus une fois
+        let old = data.look < 1;
+        if old { data.look = 1; for m in data.media.values_mut() { if m.audio && m.thumb.is_empty() { m.read = false } } }
+        // et le dossier Musique du système n'était jamais ajouté ; une seule fois : s'il est retiré ensuite, il ne revient pas
+        if old && !data.folders.is_empty() { data.add_music() }
+        Arc::new(Library { data: Mutex::new(data), stamp: AtomicU64::new(1), scanning: false.into(), again: false.into(), dirty: old.into(), busy: false.into(), new })
     }
     pub fn read(&self) -> MutexGuard<'_, Data> { self.data.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn edit<R>(&self, f: impl FnOnce(&mut Data) -> R) -> R { let r = f(&mut self.read()); self.dirty.store(true, SeqCst); self.stamp.fetch_add(1, SeqCst); r }
@@ -203,7 +212,7 @@ impl Library {
 // --- lieux ---
 pub fn split(p: &str) -> (&str, &str) { p.split_once(':').unwrap_or((p, "")) }
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Item { pub kind: &'static str, pub name: String, pub place: String, pub sub: String, pub thumb: String, pub progress: f32, pub seen: bool, pub bad: bool, pub inner: Vec<(String, bool, String)> }
+pub struct Item { pub kind: &'static str, pub name: String, pub place: String, pub sub: String, pub thumb: String, pub round: bool, pub progress: f32, pub seen: bool, pub bad: bool, pub inner: Vec<(String, bool, String)> }
 pub const SORTS: [(&str, &str, &str); 12] = [("title", "Titre A-Z", "Title A-Z"), ("title-", "Titre Z-A", "Title Z-A"), ("newest", "Plus récents d'abord", "Newest first"), ("oldest", "Plus anciens d'abord", "Oldest first"),
     ("unwatched", "Non vus d'abord", "Unwatched first"), ("watched", "Vus d'abord", "Watched first"), ("artist", "Artiste A-Z", "Artist A-Z"), ("artist-", "Artiste Z-A", "Artist Z-A"), ("album", "Album A-Z", "Album A-Z"), ("album-", "Album Z-A", "Album Z-A"),
     ("track", "Numéro de piste croissant", "Track number ascending"), ("track-", "Numéro de piste décroissant", "Track number descending")];
@@ -213,6 +222,29 @@ pub fn sorts(place: &str) -> &'static [(&'static str, &'static str, &'static str
 fn sort_here<'a>(place: &str, sort: &'a str) -> &'a str { if sorts(place).iter().any(|s| s.0 == sort) { sort } else { "title" } }
 pub fn root(place: &str) -> &str { match split(place).0 { "home" => "home", "network" => "network", "videos" | "dir" => "videos", "playlists" | "pl" => "playlists", "recent" => "recent", _ => "music" } }
 
+/// Noms d'artiste qui contiennent un signe de séparation.
+const WHOLE: [&str; 3] = ["ac/dc", "earth, wind & fire", "tyler, the creator"];
+fn clean(s: &str) -> &str { s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}') }
+/// « Dadju, Tayc » : les deux.
+fn artists(s: &str) -> Vec<String> {
+    let s = clean(s);
+    if WHOLE.contains(&s.to_lowercase().as_str()) { return vec![s.into()] }
+    s.split(['/', ',', ';']).map(|a| clean(a).to_string()).filter(|a| !a.is_empty()).collect()
+}
+/// Genres qui ont leur photo (`ui/genres`), sous un seul nom : « Hip-Hop/Rap », « Rap/Hip Hop »… donnent « Rap ». Les autres gardent le leur.
+fn genres(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for t in s.split(['/', ',', ';']).map(clean).filter(|t| !t.is_empty()) {
+        let low = t.to_lowercase();
+        let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).collect();
+        let has = |l: &[&str]| words.iter().any(|w| l.contains(w));
+        let hits = [("Rap", has(&["rap", "hip", "hiphop"])), ("R&B", low.contains("r&b") || has(&["rnb", "soul"])), ("Pop", has(&["pop", "поп"])), ("Afro", words.iter().any(|w| w.starts_with("afro") || *w == "amapiano")),
+            ("Trap", has(&["trap"])), ("Dance", has(&["dance", "electro", "electronic", "house", "edm", "techno"]))];
+        let known: Vec<String> = hits.iter().filter(|h| h.1).map(|h| h.0.to_string()).collect();
+        for g in if known.is_empty() { vec![t.to_string()] } else { known } { if !out.contains(&g) { out.push(g) } }
+    }
+    out
+}
 type Rows<'a> = Vec<(&'a String, &'a Media)>;
 fn order(mut r: Rows, by: &str) -> Vec<(String, Media)> {
     r.sort_by_cached_key(|x| natural(&x.1.label()));
@@ -249,9 +281,64 @@ impl View<'_> {
         Item { kind: "folder", name: base(f), place: format!("{kind}:{f}"), sub: self.count(l.len(), audio), inner: show, ..Default::default() }
     }
     fn list(&self, l: &List) -> Item { let n = l.items.len(); Item { kind: "playlist", name: shown(&l.name, self.fr), place: format!("pl:{}", l.id), sub: if n == 0 { self.l("Vide", "Empty") } else { format!("{n} {}", if n > 1 { self.l("éléments", "items") } else { self.l("élément", "item") }) }, ..Default::default() } }
-    fn group(&self, name: &str, place: String, n: usize) -> Item { Item { kind: "group", name: name.into(), place, sub: self.count(n, true), ..Default::default() } }
-    fn by(&self, field: &str, v: &str) -> Rows<'_> { self.all().filter(|(_, m)| m.audio && self.field(m, field) == v).collect() }
-    fn field(&self, m: &Media, f: &str) -> String { let v = match f { "album" => &m.album, "artist" => &m.artist, _ => &m.genre }; if v.is_empty() { self.l("Inconnu", "Unknown") } else { v.clone() } }
+    /// Album, artiste ou genre, avec l'image qui le représente.
+    fn group(&self, f: &str, name: &str, l: &Rows) -> Item {
+        let thumb = match f { "genre" => crate::pics::genre(name).unwrap_or_else(|| Self::four(Self::covers(l))), _ => Self::covers(l).into_iter().next().unwrap_or_default() };
+        Item { kind: "group", name: name.into(), place: format!("{f}:{name}"), sub: self.count(l.len(), true), thumb, round: f == "artist", ..Default::default() }
+    }
+    /// Une pochette par album, l'album le plus fourni d'abord.
+    fn covers(l: &Rows) -> Vec<String> {
+        let mut c: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+        for (_, m) in l.iter().filter(|(_, m)| !m.thumb.is_empty()) { c.entry(if m.album.is_empty() { &m.thumb } else { &m.album }).or_insert((0, &m.thumb)).0 += 1 }
+        let mut v: Vec<_> = c.into_values().collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.0));
+        v.into_iter().map(|x| x.1.to_string()).collect()
+    }
+    /// Quatre images en carré ; une seule s'il n'y en a pas quatre.
+    fn four(l: Vec<String>) -> String { l[..if l.len() < 4 { l.len().min(1) } else { 4 }].join("\n") }
+    fn by(&self, field: &str, v: &str) -> Rows<'_> { let v = v.to_lowercase(); self.all().filter(|(_, m)| m.audio && self.field(m, field).iter().any(|x| x.to_lowercase() == v)).collect() }
+    fn field(&self, m: &Media, f: &str) -> Vec<String> {
+        let l = match f { "album" => vec![clean(&m.album).to_string()], "artist" => artists(&m.artist), _ => genres(&m.genre) };
+        if l.iter().all(String::is_empty) { vec![self.none(f)] } else { l }
+    }
+    fn none(&self, f: &str) -> String { if f == "genre" { self.l("Sans genre", "No genre") } else { self.l("Inconnu", "Unknown") } }
+    /// Tous les albums, artistes ou genres. « BABAL » et « Babal » ne font qu'un ; ceux sans nom sont à la fin.
+    fn groups(&self, f: &str, sort: &str) -> Vec<Item> {
+        let mut c: BTreeMap<String, (String, Rows)> = BTreeMap::new();
+        for (p, m) in self.all().filter(|(_, m)| m.audio) { for n in self.field(m, f) {
+            let e = c.entry(n.to_lowercase()).or_insert_with(|| (n.clone(), vec![]));
+            if e.0 != n && e.0 == e.0.to_uppercase() { e.0 = n }
+            if e.1.last().is_none_or(|x| x.0 != p) { e.1.push((p, m)) }
+        } }
+        let none = self.none(f);
+        let mut v: Vec<_> = c.into_values().collect();
+        v.sort_by_cached_key(|x| natural(&x.0));
+        if sort == "title-" { v.reverse() }
+        v.sort_by_key(|x| x.0 == none);
+        v.iter().map(|(n, l)| self.group(f, n, l)).collect()
+    }
+    /// Les quatre portes de la musique, chacune avec quatre images de ce qu'elle contient.
+    fn doors(&self) -> Vec<Item> {
+        let l: Rows = self.all().filter(|(_, m)| m.audio).collect();
+        if l.is_empty() { return vec![] }
+        let c = Self::covers(&l);
+        let door = |place: &str, fr: &str, en: &str, sub: String, thumb: String| Item { kind: "group", name: self.l(fr, en), place: place.into(), sub, thumb, ..Default::default() };
+        let part = |f: &str, fr: &str, en: &str| {
+            let mut g = self.groups(f, "title");
+            g.retain(|i| i.name != self.none(f));
+            let n = g.len();
+            let mut size: Vec<(usize, String)> = g.into_iter().filter(|i| !i.thumb.is_empty() && !i.thumb.contains('\n')).map(|i| (i.sub.split(' ').next().and_then(|x| x.parse().ok()).unwrap_or(0), i.thumb)).collect();
+            size.sort_by_key(|x| std::cmp::Reverse(x.0));
+            let mut four: Vec<String> = vec![];
+            for (_, t) in size { if four.len() < 4 && !four.contains(&t) { four.push(t) } }
+            (format!("{n} {}{}", self.l(fr, en), if n > 1 { "s" } else { "" }), Self::four(four))
+        };
+        let (albums, _) = part("album", "album", "album");
+        let ((artists, faces), (genres, photos)) = (part("artist", "artiste", "artist"), part("genre", "genre", "genre"));
+        // les albums montrent d'autres pochettes que les titres, s'il y en a assez
+        vec![door("songs", "Titres", "Songs", self.count(l.len(), true), Self::four(c.clone())), door("albums", "Albums", "Albums", albums, Self::four(if c.len() >= 8 { c[4..].to_vec() } else { c })),
+            door("artists", "Artistes", "Artists", artists, faces), door("genres", "Genres", "Genres", genres, photos)]
+    }
     fn paths(&self, l: &[String]) -> Vec<(String, Media)> { l.iter().map(|p| (p.clone(), self.d.media.get(p).cloned().unwrap_or_else(|| Media { name: self.d.titles.get(p).cloned().unwrap_or_else(|| base(p)), dir: parent(p), audio: crate::is(Path::new(p), &AUDIO), out: true, ..Default::default() }))).collect() }
     /// Sous-dossiers puis fichiers d'un dossier.
     fn tree(&self, f: &str, kind: &str, sort: &str) -> Vec<Item> {
@@ -286,7 +373,7 @@ impl View<'_> {
             "dir" | "sdir" => self.d.folders.iter().any(|f| inside(v, f)).then(|| self.folder(v, k)),
             "pl" => self.d.lists.iter().find(|l| l.id.to_string() == v).map(|l| self.list(l)),
             "file" => self.d.media.get(v).map(|m| self.file(v, m)),
-            _ => { let n = self.by(k, v).len(); (n > 0).then(|| self.group(v, p.into(), n)) }
+            _ => { let l = self.by(k, v); (!l.is_empty()).then(|| self.group(k, v, &l)) }
         }
     }
     pub fn build(&self, place: &str, filter: &str, grid: bool) -> (Vec<Item>, usize) {
@@ -311,16 +398,8 @@ impl View<'_> {
                 return (out, self.all().count())
             }
             "home" => self.part(v), "videos" => self.roots("dir", sort), "songs" => self.roots("sdir", sort), "dir" | "sdir" => self.tree(v, k, sort),
-            "music" => {
-                let n = self.all().filter(|(_, m)| m.audio).count();
-                if n == 0 { vec![] } else { [("songs", "Titres", "Songs"), ("albums", "Albums", "Albums"), ("artists", "Artistes", "Artists"), ("genres", "Genres", "Genres")].iter().map(|(p, fr, en)| Item { sub: if *p == "songs" { self.count(n, true) } else { String::new() }, ..self.group(&self.l(fr, en), p.to_string(), n) }).collect() }
-            }
-            "albums" | "artists" | "genres" => {
-                let f = &k[..k.len() - 1];
-                let mut c: BTreeMap<String, usize> = BTreeMap::new();
-                for (_, m) in self.all().filter(|(_, m)| m.audio) { *c.entry(self.field(m, f)).or_default() += 1 }
-                self.sorted(c.keys(), sort).iter().map(|n| self.group(n, format!("{f}:{n}"), c[n])).collect()
-            }
+            "music" => self.doors(),
+            "albums" | "artists" | "genres" => self.groups(&k[..k.len() - 1], sort),
             "album" | "artist" | "genre" => self.files(order(self.by(k, v), if k == "album" && sort == "title" { "track" } else { sort })),
             "playlists" | "network" => { let mut l: Vec<Item> = self.d.lists.iter().filter(|l| k == "playlists" || l.net()).map(|l| self.list(l)).collect(); if sort == "title-" { l.reverse() } l }
             "pl" => { let l = self.paths(&self.paths_of(place)); if sort == "title" { self.files(l) } else { self.files(order(l.iter().map(|x| (&x.0, &x.1)).collect(), sort)) } }
@@ -388,6 +467,10 @@ mod tests {
         assert_eq!(v.trail(r"dir:D:\Films\Ete").iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["Vidéos", "Films", "Ete"]);
         assert_eq!(v.build("videos", "ep", true).1, 2);
         assert_eq!((d.pin(vec!["pl:1".into(), "pl:1".into()]), d.pin(vec!["pl:1".into()])), (1, 0));
+        assert_eq!(artists("Dadju, Tayc"), ["Dadju", "Tayc"]);
+        assert_eq!(artists("AC/DC"), ["AC/DC"]);
+        assert_eq!(genres("Rap/Hip Hop/Поп/R&B"), ["Rap", "Pop", "R&B"]);
+        assert_eq!((genres("Trap"), genres("Trip Hop"), genres("Rock")), (vec!["Trap".into()], vec!["Trip Hop".into()], vec!["Rock".to_string()]));
         assert!(d.toggle_favorite("a") && d.favorite("a") && !d.toggle_favorite("a") && !d.favorite("a"));
     }
 }
