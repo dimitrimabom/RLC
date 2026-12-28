@@ -39,12 +39,13 @@ Something wrong? Please [report it](https://github.com/dimitrimabom/RLC/issues/n
 ## What it does
 
 - Plays most video and audio files, network streams and playlists
-- Subtitles (delay, size, colour), audio tracks, equalizer, picture settings, speed, chapters, bookmarks
-- Library with folders, playlists, favourites, search and resume, full screen or next to the video
+- Subtitles (delay, size, colour, presets per series, lines shown in the seek bar), audio tracks, equalizer, picture settings, speed, chapters, bookmarks
+- Library with folders, playlists, favourites, search and resume, full screen or next to the video, in seven views with a zoom (two fingers or Ctrl + wheel)
 - The real waveform of a song in the seek bar, and a preview of the picture when you hover it on a video
 - Music view with a glow that follows the beat, small always-visible window, queue
 - Converts to MP4, MKV, MP3, M4A and WAV
 - Same volume from one file to the next (off by default, in Settings, Audio)
+- One-click updates
 - Editable keyboard shortcuts, 10 accent colours, English and French
 
 | Library | Music |

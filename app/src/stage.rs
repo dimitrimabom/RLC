@@ -35,6 +35,7 @@ static INSET: AtomicI32 = AtomicI32::new(1000);
 static MOVING: AtomicBool = AtomicBool::new(false);
 /// La vidéo garde sa taille : le mouvement la changera au bon moment.
 static HOLD: AtomicBool = AtomicBool::new(false);
+static PINCH: AtomicBool = AtomicBool::new(false);
 /// Où va la fenêtre, et si l'image y prend toute la place.
 static GOAL: std::sync::Mutex<Option<(Spot, bool)>> = std::sync::Mutex::new(None);
 const GLIDE: u32 = WM_APP + 77;
@@ -129,6 +130,8 @@ pub fn glide(to: Spot, bare: bool) {
 }
 /// Réduit la fenêtre dans la barre des tâches.
 pub fn minimize() { unsafe { let _ = PostMessageW(Some(h(&UI)), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0)); } }
+/// Ramène devant une fenêtre réduite.
+pub fn wake() { let w = h(&UI); unsafe { if IsIconic(w).as_bool() { let _ = SendMessageW(w, WM_SYSCOMMAND, Some(WPARAM(SC_RESTORE as usize)), None); } let _ = SetForegroundWindow(w); } }
 /// Agrandit la fenêtre, ou lui rend sa taille.
 pub fn zoom() { let s = spot(); glide(Spot { big: !s.big, ..s }, false) }
 
@@ -465,8 +468,12 @@ fn follow_up() {
         let _ = SetWindowPos(v, Some(ui), p.x + s, p.y + t, (r.right - s).max(1), (r.bottom - t - b).max(1), SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSENDCHANGING);
     }
 }
+/// Deux doigts sur le pavé tactile arrivent ici comme Ctrl + molette, sans touche Ctrl : seul le message le dit.
+pub fn pinch(on: bool) { PINCH.store(on, SeqCst) }
 unsafe extern "system" fn follow(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     if m == GLIDE { run(); return LRESULT(0) }
+    if crate::tray::heard(m, wp, lp) { return LRESULT(0) }
+    if m == WM_MOUSEWHEEL && wp.0 & 8 != 0 && PINCH.load(SeqCst) { let n = (wp.0 >> 16 & 0xffff) as i16 as f32 / 120.0; crate::tray::later(move |a| a.lib_zoom(n)); return LRESULT(0) }
     // double-clic sur la barre du haut, ou menu de Windows
     if m == WM_SYSCOMMAND && !FULL.load(SeqCst) && RATIO.load(SeqCst) == 0 && !IsIconic(hw).as_bool() && matches!(wp.0 as u32 & 0xfff0, SC_MAXIMIZE | SC_RESTORE) { zoom(); return LRESULT(0) }
     // retour de la barre des tâches : la fenêtre se repeint cachée, puis arrive en fondu

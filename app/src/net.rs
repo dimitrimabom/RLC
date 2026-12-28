@@ -49,40 +49,6 @@ pub fn expand(p: &str) -> Vec<(String, String)> {
     let l = parse(&t, p);
     if l.is_empty() { one() } else { l }
 }
-// --- mises à jour ---
-const RELEASES: &str = "https://api.github.com/repos/dimitrimabom/RLC/releases?per_page=20";
-/// Ce que GitHub a répondu : la réponse arrive d'un autre fil, le résultat reste ici (version, page).
-#[derive(Default)]
-pub struct News { mail: std::sync::Arc<std::sync::Mutex<Option<Result<Option<(String, String)>, ()>>>>, pub found: std::cell::RefCell<Option<(String, String)>>, asked: std::cell::Cell<bool>, busy: std::cell::Cell<bool> }
-fn parts(v: &str) -> Vec<u32> { v.trim_start_matches(['v', 'V']).split('-').next().unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect() }
-/// Version plus récente que `now`. Seules comptent les publications qui portent un fichier RLC : les anciennes, de Pylon, sont au même endroit.
-fn newer(json: &[u8], now: &str) -> Option<Option<(String, String)>> {
-    let l: serde_json::Value = serde_json::from_slice(json).ok()?;
-    Some(l.as_array()?.iter().filter(|r| r["draft"] != true && r["assets"].as_array().is_some_and(|a| a.iter().any(|f| f["name"].as_str().is_some_and(|n| n.to_lowercase().starts_with("rlc")))))
-        .filter_map(|r| { let u = r["html_url"].as_str().filter(|u| u.starts_with("https://github.com/"))?; Some((parts(r["tag_name"].as_str()?), u.to_string())) })
-        .max().filter(|r| r.0 > parts(now)).map(|(v, u)| (v.iter().map(u32::to_string).collect::<Vec<_>>().join("."), u)))
-}
-impl crate::App {
-    /// Demande à GitHub ; `loud` : quelqu'un attend la réponse.
-    pub fn look(&self, loud: bool) {
-        if loud { self.news.asked.set(true); self.toast(self.l("Recherche…", "Checking…")) }
-        if self.news.busy.replace(true) { return }
-        let mail = self.news.mail.clone();
-        std::thread::spawn(move || { let r = fetch(RELEASES, 2_000_000).and_then(|b| newer(&b, env!("CARGO_PKG_VERSION"))).ok_or(()); *mail.lock().unwrap() = Some(r) });
-    }
-    pub fn news_tick(&self, beat: u32) {
-        if beat == 50 && self.set.on("updates") && !self.test { self.look(false) }
-        let Some(r) = self.news.mail.lock().unwrap().take() else { return };
-        self.news.busy.set(false);
-        let loud = self.news.asked.replace(false);
-        match r {
-            Ok(Some((v, u))) => { self.toast(&format!("RLC {v} {}", self.l("est disponible sur GitHub", "is available on GitHub"))); *self.news.found.borrow_mut() = Some((v, u)); self.show_prefs() }
-            Ok(None) if loud => self.toast(self.l("RLC est à jour", "RLC is up to date")),
-            Err(()) if loud => self.toast(self.l("GitHub ne répond pas", "GitHub is not answering")),
-            _ => {}
-        }
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,12 +68,5 @@ mod tests {
         assert!(typed("bonjour").is_none() && typed("file:///C:/a.mp4").is_none());
         assert_eq!((name("https://www.a.com/x/Mon%20film.mp4?k=1").as_str(), name("http://radio.fr:8000/").as_str(), host("https://www.a.com/x").as_str()), ("Mon film.mp4", "radio.fr:8000", "a.com"));
         assert_eq!(parse("#EXTM3U\n#EXTINF:-1,Une\nun.mp3\n/deux.mp3\nfile:///C:/x.mp3\n", "http://s.fr/l/a.m3u"), [("http://s.fr/l/un.mp3".into(), "Une".into()), ("http://s.fr/deux.mp3".into(), String::new())]);
-    }
-    #[test]
-    fn releases() {
-        let j = br#"[{"tag_name":"v0.9.0","html_url":"https://github.com/a/b","assets":[{"name":"Pylon-Setup.exe"}]},{"tag_name":"v0.2.0-alpha","html_url":"https://github.com/a/c","assets":[{"name":"RLC-Setup-0.2.0.exe"}]}]"#;
-        assert_eq!(newer(j, "0.1.0"), Some(Some(("0.2.0".into(), "https://github.com/a/c".into()))));
-        assert_eq!(newer(j, "0.2.0"), Some(None));
-        assert_eq!(newer(b"{}", "0.2.0"), None);
     }
 }

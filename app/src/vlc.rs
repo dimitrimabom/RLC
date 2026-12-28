@@ -287,6 +287,8 @@ impl Vlc {
     }
     pub fn pick(&self, k: Kind, id: i32) { unsafe { match k { Kind::Video => (self.api.set_video)(self.mp, id), Kind::Audio => (self.api.set_audio)(self.mp, id), Kind::Subs => (self.api.set_spu)(self.mp, id) }; } }
     pub fn add_subs(&self, path: &str) -> bool { unsafe { (self.api.slave)(self.mp, 0, uri(path).as_ptr(), true) == 0 } }
+    /// Piste de sous-titres affichée par VLC ; -1 : aucune.
+    pub fn sub(&self) -> i32 { unsafe { (self.api.spu)(self.mp) } }
     pub fn delay(&self, k: Kind, s: f64) { let us = (s * 1e6) as i64; unsafe { if k == Kind::Audio { (self.api.audio_delay)(self.mp, us) } else { (self.api.spu_delay)(self.mp, us) }; } }
     pub fn channel(&self, n: i32) { unsafe { (self.api.channel)(self.mp, n); } }
     pub fn aspect(&self, r: &str) { let s = c(r); unsafe { (self.api.aspect)(self.mp, if r.is_empty() { std::ptr::null() } else { s.as_ptr() }) } }

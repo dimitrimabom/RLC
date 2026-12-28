@@ -130,3 +130,50 @@ pub fn fetch(p: &str, limit: usize) -> Option<Vec<u8>> {
     if r.status() != 200 { return None }
     r.body_mut().with_config().limit(limit as u64).read_to_vec().ok()
 }
+/// Demande avec en-têtes et contenu : (code, réponse). Seules les adresses http(s) passent.
+pub fn ask_net(verb: &str, url: &str, agent: &str, heads: &[(&str, String)], body: &[u8], limit: usize) -> Option<(u32, Vec<u8>)> {
+    if !url.starts_with("http://") && !url.starts_with("https://") { return None }
+    let a: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(30))).user_agent(agent).http_status_as_error(false).build().into();
+    let mut r = if verb == "POST" { let mut q = a.post(url); for (k, v) in heads { q = q.header(*k, v) } q.send(body) } else { let mut q = a.get(url); for (k, v) in heads { q = q.header(*k, v) } q.call() }.ok()?;
+    let code = r.status().as_u16() as u32;
+    Some((code, r.body_mut().with_config().limit(limit as u64).read_to_vec().ok()?))
+}
+/// Garde un secret dans un fichier que seul cet utilisateur peut lire.
+pub fn keep(p: &Path, b: &[u8]) -> bool {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let _ = std::fs::remove_file(p);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p).and_then(|mut f| f.write_all(b)).is_ok()
+}
+pub fn kept(p: &Path) -> Option<Vec<u8>> { std::fs::read(p).ok() }
+
+/// Télécharge vers un fichier, en disant où il en est.
+pub fn pull(u: &str, to: &Path, size: u64, done: &std::sync::atomic::AtomicU64, stop: &std::sync::atomic::AtomicBool) -> Result<(), crate::update::Why> {
+    use crate::update::Why;
+    use std::{io::{Read, Write}, sync::atomic::Ordering::SeqCst};
+    let mut out = std::fs::File::create(to).map_err(|_| Why::Disk)?;
+    let a: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(20))).user_agent("RLC").build().into();
+    let mut r = a.get(u).call().map_err(|_| Why::Net)?;
+    if r.status() != 200 { return Err(Why::Net) }
+    let mut f = r.body_mut().as_reader();
+    let (mut b, mut all) = (vec![0u8; 1 << 16], 0u64);
+    loop {
+        if stop.load(SeqCst) { return Err(Why::Stopped) }
+        let n = f.read(&mut b).map_err(|_| Why::Net)?;
+        if n == 0 { return if all == size { Ok(()) } else { Err(Why::Net) } }
+        all += n as u64;
+        if all > size { return Err(Why::Wrong) }
+        out.write_all(&b[..n]).map_err(|_| Why::Disk)?;
+        done.store(all, SeqCst);
+    }
+}
+/// RLC vient du paquet .deb.
+pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.starts_with("/usr/lib/rlc")) && Path::new("/var/lib/dpkg/info/rlc.list").exists() }
+/// Le système demande lui-même le mot de passe, puis installe le paquet.
+pub fn install(p: &Path) -> Result<(), crate::update::Why> {
+    let ok = Command::new("pkexec").args(["apt-get", "install", "-y"]).arg(p).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    if ok { Ok(()) } else { Err(crate::update::Why::Refused) }
+}
+/// La nouvelle version est déjà en place : il ne reste qu'à la rouvrir.
+pub fn replace(_: &Path, again: bool) -> bool { !again || Command::new("/usr/bin/rlc").arg("--updated").spawn().is_ok() }
+/// Chiffre de la rangée du haut d'un clavier français.
+pub fn digit(c: char) -> Option<char> { "à&é\"'(§è".chars().position(|x| x == c).map(|i| (b'0' + i as u8) as char) }

@@ -2,6 +2,9 @@ use std::{env, fs, path::Path};
 
 fn main() {
     slint_build::compile("ui/main.slint").unwrap();
+    // clé d'OpenSubtitles, jamais versionnée ; sans elle, RLC se compile sans la recherche en ligne
+    println!("cargo:rerun-if-changed=opensubtitles.key");
+    println!("cargo:rustc-env=RLC_OS_KEY={}", fs::read_to_string("opensubtitles.key").unwrap_or_default().trim());
     // icône et fiche du programme (nom, version), vues par l'Explorateur : un fichier .res écrit ici, sans outil de plus
     println!("cargo:rerun-if-changed=../brand/rlc.ico");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") { return }

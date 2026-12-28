@@ -10,10 +10,12 @@ mod more;
 mod keys;
 mod net;
 mod peek;
+mod online;
 mod panel;
 mod pics;
 mod pulse;
 mod prefs;
+mod presets;
 #[cfg(windows)]
 mod pylon;
 #[cfg(not(windows))]      // Pylon n'existait que pour Windows
@@ -23,7 +25,11 @@ mod shelf;
 mod stage;
 #[cfg_attr(not(windows), path = "sys_linux.rs")]
 mod sys;
+#[cfg_attr(not(windows), path = "tray_linux.rs")]
+mod tray;
 mod store;
+mod subs;
+mod update;
 mod vlc;
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel};
@@ -60,13 +66,14 @@ fn natural(s: &str) -> Vec<(u64, String)> {
 }
 thread_local! { static HERE: RefCell<Option<Rc<App>>> = const { RefCell::new(None) }; }
 /// Tout ce que l'écran montre d'une pochette : la petite, celle du halo, sa lumière et le fond.
-type Sleeve = (slint::SharedPixelBuffer<slint::Rgb8Pixel>, pulse::Pixels, pulse::Pixels, u32);
+type Sleeve = (slint::SharedPixelBuffer<slint::Rgb8Pixel>, pulse::Pixels, pulse::Pixels, u32, slint::SharedPixelBuffer<slint::Rgb8Pixel>);
 fn sleeve_of(i: &image::DynamicImage) -> Sleeve {
     let small = if i.width().max(i.height()) > 720 { i.thumbnail(720, 720) } else { i.clone() }.to_rgb8();
     let (light, dark) = pulse::glow(&i.thumbnail(240, 240).to_rgba8(), 1.0);
-    (slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), small.width(), small.height()), pulse::sleeve(i), light, dark)
+    (slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), small.width(), small.height()), pulse::sleeve(i), light, dark, pulse::backdrop(i))
 }
-fn dress_song(ui: &Main, (cover, sleeve, light, dark): Sleeve) {
+fn dress_song(ui: &Main, (cover, sleeve, light, dark, back): Sleeve) {
+    ui.set_backdrop(Image::from_rgb8(back));
     ui.set_cover(Image::from_rgb8(cover)); ui.set_sleeve(Image::from_rgba8_premultiplied(sleeve)); ui.set_glow(Image::from_rgba8_premultiplied(light));
     ui.set_pictured(true); ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | dark));
 }
@@ -86,9 +93,9 @@ struct App {
     lengths: Arc<Mutex<HashMap<PathBuf, i64>>>, busy: Arc<AtomicBool>, shuffled: RefCell<Option<Vec<PathBuf>>>,
     added: RefCell<Vec<(i32, String)>>, waiting: RefCell<Vec<String>>, known: RefCell<Vec<i32>>, slaves: RefCell<Vec<PathBuf>>,
     sleep: Cell<Option<Instant>>, sleep_pick: Cell<u64>, fresh: Cell<bool>, again: Cell<Option<(i32, i32, bool)>>, beat: Cell<u32>, small: Cell<Option<stage::Spot>>,
-    peek: peek::Peek, catching: RefCell<String>, news: net::News,
+    peek: peek::Peek, catching: RefCell<String>, news: update::News, online: online::Online,
     more: more::More, shelf: shelf::Shelf, about: RefCell<String>, page: RefCell<(String, String)>, test: bool, saved: Cell<Instant>, resume: Cell<i64>, offered: Cell<Instant>, hold: Cell<bool>,
-    halo: Halo,
+    halo: Halo, subs: subs::Subs,
 }
 impl App {
     fn ui(&self) -> Main { self.ui.unwrap() }
@@ -126,6 +133,7 @@ impl App {
         self.record(false);
         self.vlc().stop();
         *self.file.borrow_mut() = None;
+        self.drop_subs();
         stage::show(false);
         self.job.fetch_add(1, SeqCst);
         let ui = self.ui();
@@ -155,6 +163,7 @@ impl App {
     }
     /// Ouvre un fichier : la liste devient celle de son dossier.
     fn open(self: &Rc<Self>, p: &Path) {
+        self.subs.fresh.set(true);
         if net::url(&p.to_string_lossy()) { *self.list.borrow_mut() = vec![p.into()]; *self.shuffled.borrow_mut() = None; return self.load(p, 0) }
         let p = std::path::absolute(p).unwrap_or(p.to_path_buf());
         let mut l: Vec<PathBuf> = p.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).filter(|q| *q == p || is(q, &VIDEO) || is(q, &AUDIO)).collect();
@@ -202,7 +211,7 @@ impl App {
         ui.set_audio(audio);
         ui.set_levels(ModelRc::default());
         self.halo.beats.borrow_mut().clear(); self.halo.rings.borrow_mut().clear(); self.halo.clock.borrow_mut().stop();
-        ui.set_ring(Image::default()); ui.set_glow(Image::default()); ui.set_pictured(false);
+        ui.set_ring(Image::default()); ui.set_glow(Image::default()); ui.set_pictured(false); ui.set_backdrop(Image::default());
         // la pochette déjà connue de la bibliothèque est là tout de suite ; VLC donnera la grande ensuite
         if audio {
             let known = self.shelf.lib.read().media.get(&*p.to_string_lossy()).map(|m| m.thumb.clone()).filter(|t| !t.is_empty());
@@ -216,7 +225,8 @@ impl App {
         self.over.set(false);
         self.sent.set(-1);
         // ce qui ne vaut que pour un fichier repart de zéro
-        self.set.clear(&["adelay", "sdelay", "aspect", "crop", "zoom"]);
+        self.set.clear(&["adelay", "aspect", "crop", "zoom"]);
+        self.preset_for(&p, self.subs.fresh.replace(false));      // dans une même file, le calage suit d'une vidéo à l'autre
         for id in ["aspect", "crop", "zoom"] { self.apply(id) }
         self.added.borrow_mut().clear(); self.waiting.borrow_mut().clear(); self.slaves.borrow_mut().clear();
         self.fresh.set(true);
@@ -224,6 +234,7 @@ impl App {
         let ok = alive(&p) && self.vlc().open(&p.to_string_lossy(), from);
         ui.set_failed(!ok);
         *self.file.borrow_mut() = Some(p.clone());
+        self.find_subs(&p);
         self.ends();
         self.show_marks();
         self.refresh();
@@ -281,10 +292,18 @@ impl App {
     }
     fn add_subs(self: &Rc<Self>) { if self.file.borrow().is_some() { for p in ask(&self.ui(), Ask::Subs) { self.add_sub(&p) } } }
     fn add_sub(self: &Rc<Self>, p: &Path) {
+        let Some(id) = self.take_sub(p) else { return self.hand_sub(p, true) };
+        self.pick_sub(id);
+        self.say(&format!("{} {}", self.l("Sous-titres :", "Subtitles:"), p.file_name().unwrap_or_default().to_string_lossy()));
+        self.refresh()
+    }
+    /// Sous-titres que RLC ne lit pas : VLC s'en charge.
+    fn hand_sub(self: &Rc<Self>, p: &Path, tell: bool) {
         let v = self.vlc();
+        if tell { self.pick_sub(-1) }
         *self.known.borrow_mut() = v.tracks(Kind::Subs).iter().map(|t| t.0).collect();
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if v.add_subs(&p.to_string_lossy()) { self.slaves.borrow_mut().push(p.into()); self.say(&format!("{} {name}", self.l("Sous-titres :", "Subtitles:"))); self.waiting.borrow_mut().push(name) }
+        if v.add_subs(&p.to_string_lossy()) { self.slaves.borrow_mut().push(p.into()); if tell { self.say(&format!("{} {name}", self.l("Sous-titres :", "Subtitles:"))) } self.waiting.borrow_mut().push(name) }
     }
     /// Signe de lecture (1) ou de pause (2) dans l'image.
     fn sign(&self, n: i32) {
@@ -308,6 +327,13 @@ impl App {
     /// Enregistre les réglages, une seconde après le dernier changement.
     fn keep(self: &Rc<Self>) { let a = self.clone(); self.save.start(TimerMode::SingleShot, Duration::from_secs(1), move || a.set.save()) }
     fn cycle(self: &Rc<Self>, k: Kind) {
+        if k == Kind::Subs && self.own_subs() | self.sub_tracks().iter().any(|t| t.3) {
+            let l = self.sub_tracks();
+            let t = &l[l.iter().position(|t| t.2).map_or(0, |i| (i + 1) % l.len())];
+            self.pick_sub(t.0);
+            self.say(&format!("{} {}", self.l("Sous-titres :", "Subtitles:"), if t.0 < 0 { self.l("aucune", "none").to_string() } else { t.1.replace("Track ", self.l("Piste ", "Track ")) }));
+            return self.refresh()
+        }
         let l = self.vlc().tracks(k);
         if l.is_empty() { return self.say(if k == Kind::Subs { self.l("Aucun sous-titre", "No subtitles") } else { self.l("Aucune piste audio", "No audio track") }) }
         let i = l.iter().position(|t| t.2).map_or(0, |i| (i + 1) % l.len());
@@ -361,8 +387,10 @@ impl App {
             let (k, area) = (w.scale_factor(), stage::desk());
             self.fit(Some((area.2 - (20.0 * k) as i32, area.3 - (20.0 * k) as i32)));
             stage::drag(true);
+            tray::on(&ui);
         } else if let Some(s) = self.small.take() {
             ui.set_mini(false);
+            tray::off(&ui);
             stage::ratio(0.0); stage::flat(0, [[0; 4]; 3]); stage::drag(false);
             ui.set_bars(true);
             self.on_top();
@@ -598,10 +626,15 @@ impl App {
             if !self.set.text("eq").is_empty() { self.apply("eq0") }
             let d = self.set.text("device");
             if !d.is_empty() { self.vlc().device(&d) }
-            if let Some((a, s, paused)) = self.again.take() { self.vlc().pick(Kind::Audio, a); self.vlc().pick(Kind::Subs, s); if paused { self.vlc().pause(true) } }
+            if let Some((a, s, paused)) = self.again.take() { self.vlc().pick(Kind::Audio, a); self.vlc().pick(Kind::Subs, s); if paused { self.vlc().pause(true) } } else if !ui.get_audio() {
+                self.default_sub();
+                if self.subs.tell.replace(false) { self.say(&format!("{} {}", self.l("Préréglage :", "Preset:"), self.set.text("preset"))) }
+            }
             if self.hold.replace(false) { self.vlc().pause(true) }
             self.show_marks();
         }
+        if self.own_subs() && self.vlc().sub() >= 0 { self.vlc().pick(Kind::Subs, -1) }      // une seule piste à l'image
+        if playing && !self.fresh.get() && !self.own_subs() && self.subs.stale.get() && self.vlc().sub() >= 0 { self.subs.stale.set(false); self.restart() }
         if playing && self.saved.get().elapsed() > Duration::from_secs(5) { self.record(false) }
         if !self.waiting.borrow().is_empty() {      // la piste d'un fichier ajouté vient d'apparaître
             let mut known = self.known.borrow_mut();
@@ -652,11 +685,16 @@ impl App {
         let ui = self.ui();
         if ui.get_menu_open() { if is(Key::Escape) { self.close_menu() } return true }
         if ui.get_hello_open() { if is(Key::Return) { self.hello_next() } return true }
+        if ui.get_preset_open() { if is(Key::Escape) { self.preset_close() } return true }
         if self.boxed() { if is(Key::Escape) { self.unbox() } return true }
         if ui.get_prefs_open() { if !self.catching.borrow().is_empty() { self.catch(t, ctrl, shift, alt) } else if is(Key::Escape) { self.close_prefs() } return true }
         // Échap : fixe
-        if is(Key::Escape) { if ui.get_lib_open() { if self.file.borrow().is_some() { self.library(false) } } else if ui.get_panel_open() { ui.set_panel_open(false) } else if ui.get_full() { self.fullscreen() } return true }
+        if is(Key::Escape) { if ui.get_lib_open() { if self.file.borrow().is_some() { self.library(false) } } else if ui.get_panel_open() { if ui.get_online() { ui.set_online(false) } else { ui.set_panel_open(false) } } else if ui.get_full() { self.fullscreen() } return true }
         self.press(t, ctrl, shift, alt)
+    }
+    /// Clic sur la petite icône, ou choix dans son menu.
+    fn tray_act(self: &Rc<Self>, k: &str) {
+        match k { "play" => self.play(), "next" => self.go(1), "quit" => self.quit(), _ => { stage::wake(); if self.ui().get_mini() { self.mini() } } }
     }
     fn quit(&self) {
         self.more.work.cancel();
@@ -670,6 +708,7 @@ impl App {
             if !big { let s = w.size(); for (k, v) in [("winW", s.width as f64), ("winH", s.height as f64)] { self.set.set(k, v) } }
         }
         self.set.save();
+        tray::off(&ui);
         stage::leave(|| { let _ = ui.hide(); stage::show(false); });
     }
     /// Ouvre toujours la fenêtre au centre de l'écran, à la taille où elle a été laissée.
@@ -706,14 +745,17 @@ fn main() {
         awake: Cell::new(Instant::now()), art: Cell::new(false), over: Cell::new(false), slid: Default::default(), side: Default::default(), slide: Timer::default(), aim: Default::default(), hops: Default::default(), moved: Cell::new(Instant::now()), pinned: Default::default(), mini_ratio: Default::default(), mini_area: Default::default(), note: Timer::default(), save: Timer::default(), restyle: Timer::default(),
         fr: Cell::new(true), set, rows: Default::default(), unfolded: Default::default(), eq_names: Default::default(), lengths: Default::default(), busy: Default::default(), shuffled: Default::default(),
         added: Default::default(), waiting: Default::default(), known: Default::default(), slaves: Default::default(), sleep: Cell::new(None), sleep_pick: Cell::new(0), fresh: Cell::new(false), again: Cell::new(None), beat: Cell::new(0), small: Cell::new(None),
-        peek: Default::default(), catching: Default::default(), news: Default::default(),
-        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false), halo: Default::default() });
+        peek: Default::default(), catching: Default::default(), news: Default::default(), online: Default::default(),
+        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false), halo: Default::default(), subs: Default::default() });
     HERE.with(|h| *h.borrow_mut() = Some(app.clone()));
     ui.set_level(level);
     app.dress();
     ui.set_show_name(app.set.on("titleFile"));
     if let Some(w) = app.set.get("leftWidth") { ui.set_side_span(w as f32) }
     app.bind_panel(&ui);
+    app.bind_presets(&ui);
+    app.bind_subs(&ui);
+    app.bind_update(&ui);
     app.bind_shelf(&ui);
     app.bind_prefs(&ui);
     app.bind_more(&ui);
@@ -738,7 +780,7 @@ fn main() {
         on_jump(s) |a: &Rc<App>| a.skip(s as i64);
         on_minimize() |_: &Rc<App>| stage::minimize();
         on_maximize() |_: &Rc<App>| stage::zoom();
-        on_quit() |a: &Rc<App>| a.quit();
+        on_quit() |a: &Rc<App>| if a.ui().get_mini() { a.mini() } else { a.quit() };      // la croix de la petite fenêtre la rouvre en grand
         // comme dans VLC : un clic ne met pas en pause (sauf réglage contraire) ; il ferme le panneau ouvert
         on_stage_click() |a: &Rc<App>| { let ui = a.ui(); if ui.get_panel_open() { return ui.set_panel_open(false) } a.click(&a.set.text("clickAction")) };
         on_stage_double() |a: &Rc<App>| { let t = a.set.text("doubleAction"); a.click(if t.is_empty() { "full" } else { &t }) };
@@ -747,6 +789,11 @@ fn main() {
         let app = app.clone();
         ui.window().on_winit_window_event(move |_, e| { #[cfg(not(windows))] if stage::event(e) { return EventResult::PreventDefault } if let winit::event::WindowEvent::DroppedFile(p) = e { if is(p, &SUBS) && app.file.borrow().is_some() { app.add_sub(p) } else { app.dropped(p) } } EventResult::Propagate });
     }
+    {
+        // Alt+F4, ou « Fermer » demandé par le bureau : pareil que la croix
+        let app = app.clone();
+        ui.window().on_close_requested(move || { if app.ui().get_mini() { app.mini() } else { app.quit() } slint::CloseRequestResponse::KeepWindowShown });
+    }
     stage::veil();
     #[cfg(not(windows))]
     stage::paint(&ui);
@@ -754,7 +801,7 @@ fn main() {
     lap("fenetre");
     let start = Timer::default();
     {
-        let (app, file) = (app.clone(), args.iter().find(|a| !a.starts_with("--")).cloned());
+        let (app, file, updated) = (app.clone(), args.iter().find(|a| !a.starts_with("--")).cloned(), has("--updated"));
         let ready = Cell::new(false);
         start.start(TimerMode::Repeated, Duration::from_millis(100), move || {
             let ui = app.ui();
@@ -777,6 +824,7 @@ fn main() {
                 app.grips();
                 match &file { Some(f) if Path::new(f).is_dir() => app.dropped(Path::new(f)), Some(f) => app.open(Path::new(f)), None => { app.library(true); if app.shelf.lib.new && !app.set.on("onboarded") { app.hello() } } }
                 stage::arrive(5);
+                if updated { app.toast(&format!("{} {}", app.l("RLC est à jour : version", "RLC is up to date: version"), env!("CARGO_PKG_VERSION"))) }
                 if fell { app.toast(app.l("RLC s'est fermé tout seul la dernière fois. Le rapport est dans Réglages, Général.", "RLC closed unexpectedly last time. The report is in Settings, General.")) }
                 match std::env::var("RLC_CRASH").as_deref() { Ok("rust") => panic!("essai"), Ok("natif") => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) }, _ => {} }      // pour vérifier la trace
             }
@@ -787,6 +835,7 @@ fn main() {
     stage::rest();
     let t = Instant::now();
     while app.more.work.busy.load(SeqCst) && t.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(30)) }      // le temps d'effacer le fichier commencé
+    update::finish();
     std::process::exit(0); // Windows libère VLC : inutile d'attendre son fil d'affichage
 }
 

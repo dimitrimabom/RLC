@@ -44,12 +44,14 @@ impl Pics {
             return i.clone().unwrap_or_default()
         }
         // trop d'images : seules les plus anciennes partent, jamais celles de l'écran
-        if m.len() > 400 { let mut l: Vec<u64> = m.values().filter(|v| v.0.is_some()).map(|v| v.1).collect(); l.sort_unstable(); if let Some(&old) = l.get(l.len() / 4) { m.retain(|_, v| v.0.is_none() || v.1 > old) } }
+        if m.len() > 1500 || m.keys().map(|p| p.w as u64 * p.h as u64).sum::<u64>() > 40_000_000 { let mut l: Vec<u64> = m.values().filter(|v| v.0.is_some()).map(|v| v.1).collect(); l.sort_unstable(); if let Some(&old) = l.get(l.len() / 4) { m.retain(|_, v| v.0.is_none() || v.1 > old) } }
         m.insert(p.clone(), (None, now));
         { let mut l = self.desk.todo.lock().unwrap(); if soon { l.insert(0, p) } else { l.push(p) } }
         self.desk.wake.notify_one();
         Image::default()
     }
+    /// L'image si elle est déjà prête, sans la demander.
+    pub fn peek(&self, p: &Pic) -> Option<Image> { self.ready.borrow().get(p).and_then(|x| x.0.clone()) }
     /// Range ce qui vient d'être fini ; vrai s'il y a du nouveau.
     pub fn collect(&self) -> bool {
         let l = std::mem::take(&mut *self.desk.done.lock().unwrap());
