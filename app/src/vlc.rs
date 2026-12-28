@@ -100,35 +100,37 @@ unsafe extern "C" fn setup(op: *mut P, chroma: *mut c_char, w: *mut u32, h: *mut
 unsafe extern "C" fn lock(op: P, planes: *mut P) -> P { *planes = (*(op as *mut Shot)).buf.as_mut_ptr() as P; std::ptr::null_mut() }
 unsafe extern "C" fn unlock(_: P, _: P, _: *const P) {}
 unsafe extern "C" fn display(op: P, _: P) { (*(op as *mut Shot)).n.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
-/// Sous Linux, l'image du lecteur est remise à l'interface, dans sa taille d'origine ou celle de l'écran.
+/// Sous Linux, l'image du lecteur est remise à l'interface telle que le décodeur la donne : voir `film.rs`.
 #[cfg(not(windows))]
 mod live {
     use super::*;
-    use slint::{Rgba8Pixel, SharedPixelBuffer};
+    use crate::film::{self, Film};
     #[derive(Default)]
-    pub struct Live { size: (u32, u32), now: Option<SharedPixelBuffer<Rgba8Pixel>> }
+    pub struct Live { size: (u32, u32), pitch: usize, lines: usize, full: bool, now: Option<Film> }
+    /// VLC 3 passe l'adresse de `i_width` dans sa description de l'image : ce qu'on en voit est rangé quatre cases plus loin.
+    /// Redemander exactement cette taille lui évite de redimensionner chaque image.
     pub unsafe extern "C" fn setup(op: *mut P, chroma: *mut c_char, w: *mut u32, h: *mut u32, pitch: *mut u32, lines: *mut u32) -> u32 {
         let s = &mut *(*op as *mut Live);
-        let (mw, mh) = crate::stage::limit();
-        let (mw, mh) = if *h > *w { (mh, mw) } else { (mw, mh) };
-        let k = (mw as f64 / (*w).max(1) as f64).min(mh as f64 / (*h).max(1) as f64).min(1.0);
-        s.size = (((*w as f64 * k) as u32).max(16) & !7, ((*h as f64 * k) as u32).max(16) & !1);
-        std::ptr::copy_nonoverlapping(c"RV32".as_ptr(), chroma, 4);       // la seule conversion que VLC fasse vite
-        (*w, *h, *pitch, *lines) = (s.size.0, s.size.1, s.size.0 * 4, s.size.1);
+        s.size = (*w, *h);
+        if std::env::var_os("RLC_TIME").is_some() { println!("image : {:?} suite {} {:?}", std::slice::from_raw_parts(w, 8), h == w.add(1), std::slice::from_raw_parts(chroma as *const u8, 4)) }
+        if h == w.add(1) { let (a, b) = (*w.add(4), *w.add(5)); if a > 0 && b > 0 && a <= *w && b <= *h && *w - a < 128 && *h - b < 128 { s.size = (a, b) } }
+        (*w, *h) = s.size;
+        s.full = std::slice::from_raw_parts(chroma as *const u8, 4) == b"J420";
+        std::ptr::copy_nonoverlapping(if s.full { c"J420" } else { c"I420" }.as_ptr(), chroma, 4);
+        (s.pitch, s.lines) = ((*w as usize + 63) & !63, (*h as usize + 1) & !1);
+        for i in 0..3 { *pitch.add(i) = if i == 0 { s.pitch } else { s.pitch / 2 } as u32; *lines.add(i) = if i == 0 { s.lines } else { s.lines / 2 } as u32 }
         1
     }
     pub unsafe extern "C" fn lock(op: P, planes: *mut P) -> P {
         let s = &mut *(op as *mut Live);
-        let mut b = SharedPixelBuffer::new(s.size.0, s.size.1);
-        *planes = b.make_mut_bytes().as_mut_ptr() as P;
-        s.now = Some(b);
+        let mut f = s.now.take().unwrap_or_else(film::blank);
+        (f.pitch, f.lines, f.size, f.full) = (s.pitch, s.lines, s.size, s.full);
+        f.data.resize(Film::length(s.pitch, s.lines), 0);
+        for (i, at) in f.at().into_iter().enumerate() { *planes.add(i) = f.data.as_mut_ptr().add(at) as P }
+        s.now = Some(f);
         std::ptr::null_mut()
     }
-    pub unsafe extern "C" fn display(op: P, _: P) { if let Some(mut b) = (*(op as *mut Live)).now.take() {
-        // VLC range bleu, vert, rouge ; l'interface attend rouge, vert, bleu, et une image opaque
-        for p in b.make_mut_bytes().chunks_exact_mut(4) { let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]); p.copy_from_slice(&((v & 0xff00) | (v & 0xff) << 16 | (v >> 16 & 0xff) | 0xff00_0000).to_le_bytes()) }
-        crate::stage::frame(b)
-    } }
+    pub unsafe extern "C" fn display(op: P, _: P) { if let Some(f) = (*(op as *mut Live)).now.take() { crate::stage::frame(f) } }
 }
 #[derive(Default)]
 pub struct Info { pub dur: i64, pub tags: [String; 4], pub track: u32, pub image: Option<image::RgbImage> }

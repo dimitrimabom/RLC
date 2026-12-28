@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prépare RLC pour Linux, moteur de VLC compris. À lancer dans Ubuntu 22.04, après `cargo build --release`.
-#   linux.sh <dossier app> <dossier de sortie>      -> RLC-<version>-x86_64.tar.gz, et l'AppImage si appimagetool est là
+#   linux.sh <dossier app> <dossier de sortie>      -> RLC-<version>-x86_64.tar.gz, l'AppImage si appimagetool est là, et rlc_<version>_amd64.deb
 set -e
 app=$(realpath "$1"); out=$(realpath "$2"); here=$(dirname "$(realpath "$0")")
 v=$(sed -n 's/^version = "\(.*\)"/\1/p' "$app/Cargo.toml" | head -1)
@@ -58,4 +58,26 @@ mkdir -p "$out"; cd "$d/.."
 tar czf "$out/RLC-$v-x86_64.tar.gz" RLC
 tool=$(command -v appimagetool || true)
 [ -n "$tool" ] && ARCH=x86_64 "$tool" --appimage-extract-and-run ${RUNTIME:+--runtime-file "$RUNTIME"} "$d" "$out/RLC-$v-x86_64.AppImage"
-du -sh "$d" "$d/usr/lib" "$d/usr/bin/vlc"; du -m "$d"/usr/lib/* | sort -rn | head -12; ls -la "$out"/RLC-$v-x86_64*
+# le paquet pour Ubuntu, Mint et Debian : un double-clic, « Installer », et RLC est dans le menu
+p=$(mktemp -d)/rlc; mkdir -p "$p/DEBIAN" "$p/usr/lib/rlc" "$p/usr/bin" "$p/usr/share/doc"
+cp -r "$d/usr/bin" "$d/usr/lib" "$p/usr/lib/rlc/"; cp -r "$d/usr/share/applications" "$d/usr/share/icons" "$p/usr/share/"; cp -r "$d/usr/share/doc/rlc" "$p/usr/share/doc/"
+ln -s ../lib/rlc/bin/rlc "$p/usr/bin/rlc"
+printf 'RLC\nhttps://github.com/dimitrimabom/RLC\nGPL-3.0-only : voir LICENSE et LINUX.txt dans ce dossier.\n' > "$p/usr/share/doc/rlc/copyright"
+cat > "$p/DEBIAN/control" <<F
+Package: rlc
+Version: $v
+Architecture: amd64
+Maintainer: Dimitri Mabom <dimitrimabom@users.noreply.github.com>
+Installed-Size: $(du -sk "$p/usr" | cut -f1)
+Depends: libc6 (>= 2.35), libstdc++6, libgcc-s1, libfontconfig1, libfreetype6, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libegl1, libgl1, libasound2 | libasound2t64, libdrm2, zlib1g, libexpat1
+Recommends: xdg-desktop-portal, xdg-utils
+Section: video
+Priority: optional
+Homepage: https://dimitrimabom.github.io/RLC/
+Description: Media player for videos and music
+ RLC plays your videos and your music, with a library, playlists,
+ subtitles and a small always-visible window. The VLC engine is included.
+F
+find "$p/usr" -type d -exec chmod 755 {} +; find "$p/usr" -type f -exec chmod 644 {} +; chmod 755 "$p/usr/lib/rlc/bin/rlc"
+dpkg-deb --root-owner-group -Zxz --build "$p" "$out/rlc_${v}_amd64.deb"
+du -sh "$d" "$d/usr/lib" "$d/usr/bin/vlc"; du -m "$d"/usr/lib/* | sort -rn | head -12; ls -la "$out"/RLC-$v-x86_64* "$out"/rlc_*

@@ -126,6 +126,7 @@ impl Library {
         if self.scanning.swap(true, SeqCst) { return }
         let l = self.clone();
         std::thread::spawn(move || {
+            sys::gentle();
             while l.again.swap(false, SeqCst) { l.walk(); l.study(&vlc); }
             l.scanning.store(false, SeqCst);
             l.stamp.fetch_add(1, SeqCst);
@@ -168,6 +169,7 @@ impl Library {
             if self.again.load(SeqCst) { return }
             // fichier resté en ligne (OneDrive) : le lire le ferait télécharger
             if std::fs::metadata(&p).map_or(true, |m| sys::away(&m)) { continue }
+            let t = std::time::Instant::now();
             let i = vlc.probe(&p, audio);
             let to = thumb_of(&p);
             let image = i.image.is_some_and(|m| m.save_with_format(&to, image::ImageFormat::Jpeg).is_ok());
@@ -178,6 +180,8 @@ impl Library {
                 [m.title, m.artist, m.album, m.genre] = i.tags;
                 m.track = i.track;
             });
+            // Linux : tout passe par le processeur, on le laisse souffler entre deux fichiers
+            if cfg!(not(windows)) { std::thread::sleep((t.elapsed() * 3).min(std::time::Duration::from_millis(1500))) }
         }
     }
     /// Retient où on en est dans un fichier.

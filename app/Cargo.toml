@@ -1,6 +1,6 @@
 [package]
 name = "rlc"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "A modern media player for Windows and Linux, built with Rust and Slint on libVLC"
@@ -27,6 +27,7 @@ rfd = "0.15"
 ureq = "3"
 arboard = { version = "3", default-features = false }
 zbus = "5"
+glow = "0.18"
 
 [build-dependencies]
 slint-build = "1.19.1"

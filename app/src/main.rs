@@ -3,6 +3,8 @@
 mod art;
 mod convert;
 mod crash;
+#[cfg(not(windows))]
+mod film;
 mod library;
 mod more;
 mod keys;
@@ -730,6 +732,8 @@ fn main() {
         ui.window().on_winit_window_event(move |_, e| { #[cfg(not(windows))] if stage::event(e) { return EventResult::PreventDefault } if let winit::event::WindowEvent::DroppedFile(p) = e { if is(p, &SUBS) && app.file.borrow().is_some() { app.add_sub(p) } else { app.dropped(p) } } EventResult::Propagate });
     }
     stage::veil();
+    #[cfg(not(windows))]
+    stage::paint(&ui);
     ui.show().expect("fenêtre");
     lap("fenetre");
     let start = Timer::default();
@@ -747,7 +751,8 @@ fn main() {
                 app.on_top();
                 let k = ui.window().scale_factor();
                 let wide = ui.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().width as f32 / k)).flatten().unwrap_or(1920.0);
-                let u = (wide / 1920.0).clamp(0.75, 1.5);
+                // Linux : le bureau fixe la taille des choses. Un écran très fin sans zoom ne doit pas grossir RLC tout seul
+                let u = (wide / 1920.0).clamp(0.75, if cfg!(windows) { 1.5 } else { 1.0 });
                 ui.global::<T>().set_u(u);
                 stage::create();
                 stage::attach(h);
