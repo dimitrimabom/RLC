@@ -188,7 +188,7 @@ impl App {
                 ui.set_toast("".into());
             } else { s.lib.scan(self.vlc()) }
         }
-        s.lib.busy.store(ui.get_playing() && !ui.get_audio() && !ui.get_lib_open(), SeqCst);
+        s.lib.busy.store(ui.get_playing() && !ui.get_audio() && (cfg!(not(windows)) || !ui.get_lib_open()), SeqCst);
         let beat = self.beat.get();
         if self.seen() && beat % 7 == 0 && s.stamp.get() != s.lib.stamp.load(SeqCst) { self.show_shelf() }
         if beat % 100 == 0 { s.lib.save() }

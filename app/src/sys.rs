@@ -10,6 +10,7 @@ use windows::Win32::Networking::WinInet::*;
 pub const SEP: char = '\\';
 pub fn data(name: &str) -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(name) }
 pub fn french() -> bool { unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x0c } }
+pub fn gentle() {}
 pub fn hidden(m: &std::fs::Metadata) -> bool { m.file_attributes() & 6 != 0 }
 /// Fichier resté en ligne (OneDrive) : le lire le ferait télécharger.
 pub fn away(m: &std::fs::Metadata) -> bool { m.file_attributes() & 0x401000 != 0 }

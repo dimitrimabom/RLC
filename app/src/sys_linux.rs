@@ -12,6 +12,8 @@ pub const SEP: char = '/';
 fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default() }
 pub fn data(name: &str) -> PathBuf { std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".local/share")).join(name.to_lowercase()) }
 pub fn french() -> bool { ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).is_some_and(|v| v.starts_with("fr")) }
+/// Travail de fond : ce fil, et ceux que VLC ouvre depuis lui, passent après tout le reste.
+pub fn gentle() { unsafe { libc::setpriority(libc::PRIO_PROCESS as _, 0, 10); } }
 /// Les fichiers cachés commencent par un point : c'est vu ailleurs.
 pub fn hidden(_: &std::fs::Metadata) -> bool { false }
 pub fn away(_: &std::fs::Metadata) -> bool { false }

@@ -20,7 +20,7 @@ RLC is the new version of **Pylon**, rewritten from scratch. The Python version 
 | System | File |
 |---|---|
 | Windows 10 and 11 | `RLC-Setup-….exe` |
-| Linux | `RLC-…-x86_64.AppImage` |
+| Ubuntu, Mint, Debian | `rlc_…_amd64.deb` |
 
 **Windows**
 
@@ -30,9 +30,9 @@ RLC is the new version of **Pylon**, rewritten from scratch. The Python version 
 - If you have Pylon, the installer uninstalls it. RLC takes over your library, playlists, bookmarks and settings.
 
 **Linux** (first version, your feedback is welcome)
-- One file, engine included. Allow it to run (Properties, "Executable as program", or `chmod +x`), then double-click it.
-- It needs a distribution from 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36…) on a PC with an Intel or AMD processor.
-- The window animations of the Windows version are not there: your desktop animates the window. Video decoding uses the processor only for now.
+- Open the `.deb` and choose Install. RLC is then in your applications menu. The engine is included.
+- It needs a version from 2022 or later (Ubuntu 22.04, Mint 21, Debian 12…) on a PC with an Intel or AMD processor.
+- The window animations of the Windows version are not there: your desktop animates the window. The graphics card draws the video, but decoding still uses the processor.
 
 Something wrong? Please [report it](https://github.com/dimitrimabom/RLC/issues/new/choose). If RLC closed by itself, a report is waiting in Settings, General. It stays on your computer until you share it.
 
@@ -69,7 +69,7 @@ cd app && cargo build --release
 sh ../setup/construire.sh
 ```
 
-On Linux (Ubuntu 22.04), you need Rust and `build-essential pkg-config patchelf libvlc5 libvlc-bin vlc-plugin-base libfontconfig-dev libxkbcommon-dev libx11-dev libxcb1-dev`. `setup/linux.sh` then makes the AppImage, with [appimagetool](https://github.com/AppImage/appimagetool) in the path:
+On Linux (Ubuntu 22.04), you need Rust and `build-essential pkg-config patchelf libvlc5 libvlc-bin vlc-plugin-base libfontconfig-dev libxkbcommon-dev libx11-dev libxcb1-dev`. `setup/linux.sh` then makes the `.deb`:
 
 ```sh
 cd app && cargo run --release

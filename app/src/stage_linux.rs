@@ -1,9 +1,10 @@
 //! La fenêtre sous Linux. VLC remet ses images à l'interface, qui les peint elle-même : il n'y a qu'une fenêtre,
 //! et c'est le bureau qui l'anime. Mêmes fonctions que `stage.rs`.
 use slint::winit_030::{winit, WinitWindowAccessor};
-use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
+use crate::film::{self, Film, Painter};
+use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
-use std::sync::{atomic::{AtomicBool, AtomicU32, Ordering::SeqCst}, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use winit::{dpi::{PhysicalPosition, PhysicalSize}, event::{ElementState, MouseButton, WindowEvent}, window::{CursorIcon, Fullscreen, ResizeDirection, Window}};
 
@@ -27,23 +28,29 @@ fn win<R>(f: impl FnOnce(&Window) -> R) -> Option<R> {
 }
 
 // --- les images ---
-static NEXT: Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>> = Mutex::new(None);
 static ASKED: AtomicBool = AtomicBool::new(false);
-static SCREEN: AtomicU32 = AtomicU32::new(1920 << 16 | 1080);
-/// Taille de l'écran : inutile de demander à VLC des images plus grandes.
-pub fn limit() -> (u32, u32) { let s = SCREEN.load(SeqCst); (s >> 16, s & 0xffff) }
-/// Une image de VLC est prête. Si l'interface est en retard, seule la dernière compte.
-pub fn frame(b: SharedPixelBuffer<Rgba8Pixel>) {
-    *NEXT.lock().unwrap() = Some(b);
+thread_local! { static PAINTER: RefCell<Painter> = RefCell::default(); }
+/// Une image de VLC est prête : la fenêtre se redessine et la prend au passage. En retard, seule la dernière compte.
+pub fn frame(f: Film) {
+    film::give(f);
     if ASKED.swap(true, SeqCst) { return }
     let sent = slint::invoke_from_event_loop(|| {
         ASKED.store(false, SeqCst);
-        let Some(b) = NEXT.lock().unwrap().take() else { return };
-        crate::HERE.with(|h| if let Some(a) = &*h.borrow() { a.ui().set_frame(slint::Image::from_rgba8_premultiplied(b)) });
+        crate::HERE.with(|h| if let Some(a) = &*h.borrow() { a.ui().window().request_redraw() });
     });
     if sent.is_err() { ASKED.store(false, SeqCst) }
 }
-pub fn show(on: bool) { if !on { *NEXT.lock().unwrap() = None; crate::HERE.with(|h| if let Some(a) = &*h.borrow() { a.ui().set_frame(Default::default()) }) } }
+/// À brancher avant d'ouvrir la fenêtre.
+pub fn paint(ui: &crate::Main) {
+    let weak = ui.as_weak();
+    let _ = ui.window().set_rendering_notifier(move |state, api| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (k, s) = (ui.window().scale_factor(), ui.window().size());
+        let room = if ui.get_lib_open() && !ui.get_mini() { ((ui.get_card_w() * k) as u32, (ui.get_card_h() * k) as u32) } else if ui.get_pic_wide() > 0.0 { (u32::MAX, u32::MAX) } else { (s.width, s.height) };
+        if let Some(i) = PAINTER.with(|p| p.borrow_mut().step(state, api, room)) { ui.set_frame(i) }
+    });
+}
+pub fn show(on: bool) { if !on { film::drop_all(); PAINTER.with(|p| p.borrow_mut().clear()); crate::HERE.with(|h| if let Some(a) = &*h.borrow() { a.ui().set_frame(Default::default()) }) } }
 
 // --- ce que l'interface fait seule ici ---
 pub fn card(_: Option<[i32; 4]>) {}
@@ -61,7 +68,7 @@ pub fn rest() {}
 pub fn leave(act: impl FnOnce()) { act() }
 
 // --- la fenêtre ---
-pub fn attach(_: isize) { win(|w| if let Some(m) = w.current_monitor() { let s = m.size(); if s.width > 0 && s.height > 0 { SCREEN.store(s.width.min(0xffff) << 16 | s.height.min(0xffff), SeqCst) } }); }
+pub fn attach(_: isize) {}
 pub fn sizes(top: i32, bottom: i32, left: i32, right: i32) { me(|m| m.bars.set([top, bottom, left, right])) }
 pub fn ratio(r: f32) { me(|m| m.ratio.set(r)) }
 pub fn flat(tall: i32, holes: [[i32; 4]; 3]) { me(|m| { m.flat.set(tall); m.holes.set(holes) }) }
