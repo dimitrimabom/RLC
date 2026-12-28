@@ -1,6 +1,6 @@
 import { T, Label, Btn } from "theme.slint";
 
-export struct Tile { id: int, kind: string, name: string, sub: string, x: float, y: float, w: float, h: float, pic: image, a: image, b: image, c: image, n: int, music: bool, ground: color, progress: float, seen: bool, now: bool, pack: bool }
+export struct Tile { id: int, kind: string, name: string, sub: string, x: float, y: float, w: float, h: float, pic: image, a: image, b: image, c: image, n: int, music: bool, ground: color, progress: float, seen: bool, now: bool, pack: bool, round: bool }
 export struct Side { id: string, text: string, icon: image, on: bool, tint: bool }
 export struct Crumb { id: string, text: string }
 export struct Entry { id: string, text: string, icon: image, tint: bool, checked: bool, sep: bool, more: bool, key: string }
@@ -129,10 +129,10 @@ component Cell inherits Rectangle {
             }
             if root.it.progress > 0: Rectangle { x: (root.line ? 0 : 8) * T.u; y: parent.height - (root.line ? 3 : 10) * T.u; width: parent.width - 2 * self.x; height: (root.line ? 3 : 4) * T.u; border-radius: 2 * T.u; background: #00000090;
                 Rectangle { x: 0; width: parent.width * root.it.progress; border-radius: 2 * T.u; background: T.accent; } }
-            if !root.line: Rectangle { border-radius: 12 * T.u; border-width: 2 * T.u; border-color: T.accent; visible: a.has-hover || root.it.now; opacity: root.it.now ? 1 : 0.6; }
+            if !root.line: Rectangle { border-radius: root.it.round ? self.width / 2 : 12 * T.u; border-width: 2 * T.u; border-color: T.accent; visible: a.has-hover || root.it.now; opacity: root.it.now ? 1 : 0.6; }
         }
-        Label { x: root.line ? 44 * T.u : 0px; y: root.line ? 0px : root.ph + 11 * T.u; width: root.line ? parent.width - (root.plain ? 52 : 124) * T.u : root.pw; height: root.line ? parent.height : 24 * T.u; font-size: (root.line ? 14 : 16) * T.u; text: root.it.name; color: root.it.now ? T.accent : root.line ? T.text : T.title; }
-        if !root.plain: Label { x: root.line ? parent.width - self.width - 10 * T.u : 0px; y: root.line ? 0px : root.ph + 34 * T.u; width: root.line ? min(self.preferred-width, 110 * T.u) : root.pw; height: root.line ? parent.height : 22 * T.u; font-size: (root.line ? 14 : 15) * T.u; text: root.it.sub; color: root.line ? T.dim : T.text; }
+        Label { x: root.line ? 44 * T.u : 0px; y: root.line ? 0px : root.ph + 11 * T.u; width: root.line ? parent.width - (root.plain ? 52 : 124) * T.u : root.pw; height: root.line ? parent.height : 24 * T.u; font-size: (root.line ? 14 : 16) * T.u; text: root.it.name; color: root.it.now ? T.accent : root.line ? T.text : T.title; horizontal-alignment: root.it.round && !root.line ? center : left; }
+        if !root.plain: Label { x: root.line ? parent.width - self.width - 10 * T.u : 0px; y: root.line ? 0px : root.ph + 34 * T.u; width: root.line ? min(self.preferred-width, 110 * T.u) : root.pw; height: root.line ? parent.height : 22 * T.u; font-size: (root.line ? 14 : 15) * T.u; text: root.it.sub; color: root.line ? T.dim : T.text; horizontal-alignment: root.it.round && !root.line ? center : left; }
         a := TouchArea { mouse-cursor: pointer; clicked => { root.open(); }
             pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } } }
     }

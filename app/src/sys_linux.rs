@@ -104,12 +104,14 @@ pub fn ask(ui: &Main, what: Ask) -> Vec<PathBuf> {
     let d = d.add_filter(name, &l).add_filter(if fr { "Tous les fichiers" } else { "All files" }, &["*"]);
     if what == Ask::Many { d.pick_files().unwrap_or_default() } else { d.pick_file().into_iter().collect() }
 }
-/// Dossier des vidéos, tel que le bureau le nomme.
-pub fn videos() -> String {
+/// Dossiers des vidéos et de la musique, tels que le bureau les nomme.
+pub fn videos() -> String { known("XDG_VIDEOS_DIR=", ["Videos", "Vidéos"]) }
+pub fn music() -> String { known("XDG_MUSIC_DIR=", ["Music", "Musique"]) }
+fn known(key: &str, names: [&str; 2]) -> String {
     let conf = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config")).join("user-dirs.dirs");
-    let said = std::fs::read_to_string(conf).ok().and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("XDG_VIDEOS_DIR=").map(|v| v.trim_matches('"').replace("$HOME", &home().to_string_lossy()))));
+    let said = std::fs::read_to_string(conf).ok().and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix(key).map(|v| v.trim_matches('"').replace("$HOME", &home().to_string_lossy()))));
     // un dossier rangé à la racine du dossier personnel veut dire « aucun »
-    said.map(PathBuf::from).into_iter().chain(["Videos", "Vidéos"].map(|n| home().join(n))).find(|p| p.is_dir() && *p != home()).map_or(String::new(), |p| p.to_string_lossy().into_owned())
+    said.map(PathBuf::from).into_iter().chain(names.map(|n| home().join(n))).find(|p| p.is_dir() && *p != home()).map_or(String::new(), |p| p.to_string_lossy().into_owned())
 }
 /// Demande où enregistrer ; le bureau prévient s'il faut remplacer un fichier.
 pub fn save_as(_: &Main, at: &Path, ext: &str) -> Option<PathBuf> {

@@ -18,3 +18,10 @@ as a whole is redistributed under the terms of the GNU GPL 3.
 * femtovg (modifié), resvg, winit, image, serde, windows-rs et leurs dépendances - licences MIT, Apache 2.0, BSD ou MPL 2.0 - https://crates.io/
 * Police Chakra Petch (The Chakra Petch Project Authors) - SIL Open Font License 1.1 - https://github.com/m4rc1e/Chakra-Petch
 * Design : d'après « VLC Redesign (Community) » de juxtopposed (Figma Community), qui n'a ni réalisé ni approuvé RLC.
+* Photos des genres musicaux, domaine public (CC0) / Genre photos, public domain (CC0) :
+  Rap : Suvan Chowdhury - https://stocksnap.io/photo/mic-microphone-Q0LOIKU7GM
+  R&B : Krzysztof Puszczyński - https://stocksnap.io/photo/turntable-record-0RN44JI11G
+  Pop : Anthony Delanoix - https://stocksnap.io/photo/crowd-people-IUJP9OI22I
+  Afro - https://www.rawpixel.com/image/5903594/photo-image-white-background-public-domain-hand
+  Trap - https://www.rawpixel.com/image/5975793/purple-haze
+  Dance - https://commons.wikimedia.org/wiki/File:Mirrored_Disco_Ball_with_Light_and_Motor.jpg

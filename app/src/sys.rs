@@ -74,9 +74,12 @@ pub fn ask(ui: &Main, what: Ask) -> Vec<PathBuf> {
     };
     run().unwrap_or_default()       // annulé : rien
 }
-pub fn videos() -> String {
-    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG}};
-    unsafe { SHGetKnownFolderPath(&FOLDERID_Videos, KNOWN_FOLDER_FLAG(0), None).map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default() }
+/// Dossiers Vidéos et Musique de Windows, là où l'utilisateur les a mis.
+pub fn videos() -> String { known(&windows::Win32::UI::Shell::FOLDERID_Videos) }
+pub fn music() -> String { known(&windows::Win32::UI::Shell::FOLDERID_Music) }
+fn known(id: &windows::core::GUID) -> String {
+    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{SHGetKnownFolderPath, KNOWN_FOLDER_FLAG}};
+    unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None).map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default() }
 }
 /// Demande où enregistrer ; Windows prévient s'il faut remplacer un fichier.
 pub fn save_as(ui: &Main, at: &Path, ext: &str) -> Option<PathBuf> {

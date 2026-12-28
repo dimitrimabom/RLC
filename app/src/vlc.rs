@@ -157,6 +157,8 @@ pub fn file_of(u: &str) -> Option<String> {
     }
     String::from_utf8(out).ok()
 }
+/// Ouvre une image d'après son contenu : VLC range parfois une pochette sans extension.
+pub fn picture(p: &str) -> Option<image::DynamicImage> { image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok() }
 #[derive(PartialEq, Clone, Copy)]
 pub enum Kind { Video, Audio, Subs }
 
@@ -361,7 +363,7 @@ impl Vlc {
             if m.is_null() { return Info::default() }
             if (self.api.parse)(m, 2, 6000) == 0 { for _ in 0..320 { if (self.api.parsed)(m) != 0 { break } std::thread::sleep(std::time::Duration::from_millis(20)) } }
             let mut i = Info { dur: (self.api.duration)(m).max(0), tags: [0, 1, 4, 2].map(|k| self.tag(m, k)), track: self.tag(m, 5).chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0), image: None };
-            if audio { i.image = file_of(&self.tag(m, 15)).and_then(|p| image::open(p).ok()).map(|p| p.thumbnail(400, 400).to_rgb8()) }
+            if audio { i.image = file_of(&self.tag(m, 15)).and_then(|p| picture(&p)).map(|p| p.thumbnail(400, 400).to_rgb8()) }
             if i.tags[0] == path.rsplit(SEP).next().unwrap_or("") { i.tags[0].clear() }        // sans titre, VLC donne le nom du fichier
             (self.api.drop_media)(m);
             if !audio { i.image = self.frame(path, if i.dur > 4000 { (i.dur / 10).clamp(1000, 60_000) } else { 0 }) }

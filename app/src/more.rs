@@ -148,7 +148,7 @@ impl App {
         ui.set_hello_open(false);
         self.set.set("onboarded", true);
         self.keep();
-        if !f.is_empty() { self.shelf.lib.add(&[f.into()]); self.shelf.lib.scan(self.vlc()); }
+        if !f.is_empty() { let first = self.shelf.lib.read().folders.is_empty(); self.shelf.lib.add(&[f.into()]); if first { self.shelf.lib.edit(|d| d.add_music()) } self.shelf.lib.scan(self.vlc()); }
         self.show_shelf();
         self.card()
     }
