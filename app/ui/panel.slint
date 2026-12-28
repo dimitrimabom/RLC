@@ -1,6 +1,24 @@
 import { T, Ico, Label, Btn } from "theme.slint";
+import { Field } from "lib.slint";
+
+// Petit bouton plein : plus tôt, plus tard, réplique d'avant ou d'après.
+export component Step inherits Rectangle {
+    in property <string> sign;
+    in property <string> label;
+    callback clicked;
+    out property <bool> has-hover: a.has-hover;
+    width: 22 * T.u; height: 24 * T.u; border-radius: 4 * T.u; background: a.has-hover ? T.accent : T.accent-mid; opacity: a.pressed ? 0.8 : 1;
+    accessible-role: button; accessible-label: root.label; accessible-action-default => { root.clicked(); }
+    if root.sign == "-" || root.sign == "+": Rectangle { width: 12 * T.u; height: 2 * T.u; background: T.on-accent; }
+    if root.sign == "+": Rectangle { width: 2 * T.u; height: 12 * T.u; background: T.on-accent; }
+    if root.sign == "<" || root.sign == ">": Path { width: 5 * T.u; height: 12 * T.u; viewbox-width: 5; viewbox-height: 12; stroke: T.on-accent; stroke-width: 1.8 * T.u; stroke-line-cap: round; stroke-line-join: round;
+        commands: root.sign == "<" ? "M5 0L0.5 6L5 12" : "M0 0L4.5 6L0 12"; }
+    a := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
 
 export struct Row { kind: string, id: string, text: string, value: string, at: float, from: float, on: bool, labels: int }
+export struct Hit { name: string, note: string, count: string, same: bool }
+export struct Preset { id: string, name: string, note: string, on: bool }
 struct Tab { id: string, text: string, icon: image, active: image }
 
 // Curseur des panneaux : piste de 16, poignée 8 x 24. Double-clic : valeur de départ.
@@ -42,7 +60,7 @@ component Line inherits Rectangle {
     property <string> k: root.it.kind;
     property <bool> listed: root.k == "item" || root.k == "mark";
     width: 400 * T.u;
-    height: (k == "head" ? 52 : k == "title" ? 56 : k == "rule" ? 1 : k == "toggle" ? 56 : k == "choice" ? 68 : k == "button" ? 62 : k == "slider" ? (root.it.labels > 0 ? 112 : 92) : k == "queuehead" || k == "markhead" ? 62 : k == "option" ? 40 : 44) * T.u;
+    height: (k == "head" ? 52 : k == "title" ? 56 : k == "rule" ? 1 : k == "toggle" ? 56 : k == "choice" ? 68 : k == "button" ? 62 : k == "slider" ? (root.it.labels > 0 && root.it.labels < 4 ? 112 : 92) : k == "queuehead" || k == "markhead" ? 62 : k == "option" ? 40 : 44) * T.u;
     z: grip-on ? 5 : 1;
     property <bool> grip-on: false;
     property <length> shift: 0px;
@@ -56,7 +74,7 @@ component Line inherits Rectangle {
         if root.it.id == "refresh": Btn { x: 342 * T.u; icon: @image-url("icons/refresh.svg"); label: root.it.text; clicked => { root.act("title", "refresh", "", 0); } }
         if root.it.id == "addsubs": Btn { x: 342 * T.u; icon: @image-url("icons/add.svg"); label: T.fr ? "Ajouter des sous-titres" : "Add subtitles"; clicked => { root.act("title", "addsubs", "", 0); } }
     }
-    if root.k == "note": Label { x: 28 * T.u; text: root.it.text; color: T.dim; }
+    if root.k == "note": Label { x: 28 * T.u; width: 352 * T.u; text: root.it.text; font-size: (root.it.labels == 1 ? 12 : 14) * T.u; color: T.dim; }
     if root.k == "toggle": Rectangle {
         Label { x: 24 * T.u; text: root.it.text; color: T.dim; }
         Switch { x: 312 * T.u; on: root.it.on; }
@@ -72,16 +90,31 @@ component Line inherits Rectangle {
         }
     }
     if root.k == "button": Rectangle {
-        x: 20 * T.u; y: 14 * T.u; width: 360 * T.u; height: 34 * T.u; border-radius: 4 * T.u; background: ba.has-hover ? T.control : T.sunk;
-        Label { text: root.it.text; font-weight: 700; color: T.dim; }
+        x: 20 * T.u; y: 14 * T.u; width: 360 * T.u; height: 34 * T.u; border-radius: 4 * T.u; background: root.it.on ? (ba.has-hover ? T.accent.brighter(12%) : T.accent) : ba.has-hover ? T.control : T.sunk;
+        Label { text: root.it.text; font-weight: 700; color: root.it.on ? T.on-accent : T.dim; }
         ba := TouchArea { mouse-cursor: pointer; clicked => { root.act("button", root.it.id, "", 0); } }
     }
     if root.k == "slider": Rectangle {
         Label { x: 24 * T.u; y: 14 * T.u; height: 28 * T.u; text: root.it.text; color: T.dim; }
-        Rectangle { x: 240 * T.u; y: 12 * T.u; width: 140 * T.u; height: 32 * T.u; border-radius: 4 * T.u; background: T.sunk; Label { x: 12 * T.u; text: root.it.value; } }
+        // décalage des sous-titres : deux boutons autour de la valeur
+        if root.it.labels == 3: Rectangle {
+            Rectangle { x: 206 * T.u; y: 12 * T.u; width: 134 * T.u; height: 32 * T.u; border-radius: 4 * T.u; background: T.sunk; Label { text: root.it.value; font-weight: 700; color: T.title; } }
+            for d in [-1, 1]: Step { x: (d < 0 ? 166 : 346) * T.u; y: 12 * T.u; width: 34 * T.u; height: 32 * T.u; sign: d < 0 ? "-" : "+"; label: d < 0 ? (T.fr ? "Plus tôt" : "Earlier") : (T.fr ? "Plus tard" : "Later"); clicked => { root.act("nudge", root.it.id, "", d * 0.1); } }
+        }
+        // taille : en proportion de l'image, ou exacte
+        if root.it.labels == 4: Rectangle {
+            Rectangle { x: 162 * T.u; y: 12 * T.u; width: 112 * T.u; height: 32 * T.u; border-radius: 6 * T.u; background: T.sunk;
+                for s[i] in ["%", T.fr ? "Exacte" : "Exact"]: Rectangle { x: (3 + 54 * i) * T.u; y: 3 * T.u; width: 52 * T.u; height: 26 * T.u; border-radius: 3 * T.u; background: root.it.on == (i == 1) ? T.accent-dim : ea.has-hover ? T.control : transparent;
+                    accessible-role: AccessibleRole.button; accessible-label: s; accessible-action-default => { root.act("toggle", "subExact", "", i); }
+                    Label { text: s; font-size: 12 * T.u; color: root.it.on == (i == 1) ? T.accent : T.dim; }
+                    ea := TouchArea { mouse-cursor: pointer; clicked => { root.act("toggle", "subExact", "", i); } } }
+            }
+            Rectangle { x: 282 * T.u; y: 12 * T.u; width: 98 * T.u; height: 32 * T.u; border-radius: 4 * T.u; background: T.sunk; Label { x: 12 * T.u; text: root.it.value; } }
+        }
+        if root.it.labels < 3: Rectangle { x: 240 * T.u; y: 12 * T.u; width: 140 * T.u; height: 32 * T.u; border-radius: 4 * T.u; background: T.sunk; Label { x: 12 * T.u; text: root.it.value; } }
         Slider { x: 20 * T.u; y: 54 * T.u; width: 360 * T.u; it: root.it; moved(v) => { root.act("slider", root.it.id, "", v); } reset => { root.act("reset", root.it.id, "", 0); } }
-        if root.it.labels == 1: Rectangle { x: 20 * T.u; y: 82 * T.u; width: 360 * T.u; height: 18 * T.u;
-            Label { x: 0px; text: "-10 s"; font-size: 12 * T.u; color: T.dim; } Label { text: "0 s"; font-size: 12 * T.u; color: T.dim; } Label { x: parent.width - self.width; text: "+10 s"; font-size: 12 * T.u; color: T.dim; } }
+        if root.it.labels == 1 || root.it.labels == 3: Rectangle { x: 20 * T.u; y: 82 * T.u; width: 360 * T.u; height: 18 * T.u;
+            Label { x: 0px; text: root.it.labels == 3 ? "-60 s" : "-10 s"; font-size: 12 * T.u; color: T.dim; } Label { text: "0 s"; font-size: 12 * T.u; color: T.dim; } Label { x: parent.width - self.width; text: root.it.labels == 3 ? "+60 s" : "+10 s"; font-size: 12 * T.u; color: T.dim; } }
         if root.it.labels == 2: Rectangle { x: 26 * T.u; y: 82 * T.u; width: 348 * T.u; height: 18 * T.u;
             for t[i] in ["0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"]: Label { x: max(-6 * T.u, min(354 * T.u - self.width, i * 348 * T.u / 7 - self.width / 2)); text: t; font-size: 12 * T.u; color: T.dim; } }
     }
@@ -122,14 +155,134 @@ component Line inherits Rectangle {
     }
 }
 
+component Bar inherits Rectangle {
+    in property <string> text; in property <bool> main;
+    callback clicked();
+    x: 20 * T.u; width: 360 * T.u; height: 34 * T.u; border-radius: 4 * T.u; background: root.main ? (a.has-hover ? T.accent.brighter(12%) : T.accent) : a.has-hover ? T.control : T.sunk;
+    accessible-role: button; accessible-label: root.text; accessible-action-default => { root.clicked(); }
+    Label { text: root.text; font-weight: 700; color: root.main ? T.on-accent : T.dim; }
+    a := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+// Sous-titres en ligne, à la place des pistes. État : 0 résultats, 1 attente, 2 rien, 3 réseau, 4 limite ou compte.
+component Online inherits Rectangle {
+    in property <[Hit]> hits; in property <int> state; in property <int> getting; in property <string> query; in property <string> lang;
+    in property <string> head; in property <string> text; in property <string> button; in property <string> action; in property <bool> main;
+    callback act(string, string, string, float); callback menu(length, length);
+    changed state => { if (self.state == 0) { flick.content-y = 0px; } }
+    background: T.stage;
+    TouchArea { }
+    Rectangle { y: 0px; height: 49 * T.u; background: T.header;
+        Btn { x: 13 * T.u; icon: @image-url("icons/arrow_left.svg"); label: T.fr ? "Retour" : "Back"; clicked => { root.act("online", "back", "", 0); } }
+        Label { x: 54 * T.u; text: T.fr ? "Chercher en ligne" : "Search online"; }
+        Btn { x: 343 * T.u; icon: @image-url("icons/close.svg"); label: T.fr ? "Fermer" : "Close"; clicked => { root.act("online", "close", "", 0); } }
+    }
+    Field { x: 20 * T.u; y: 67 * T.u; width: 218 * T.u; height: 40 * T.u; fill: T.sunk; has-icon: true; icon: @image-url("icons/search.svg"); hint: T.fr ? "Titre du film" : "Movie title"; text: root.query;
+        accepted => { root.act("online", "search", self.text, 0); } escaped => { root.act("online", "back", "", 0); } }
+    Rectangle { x: 248 * T.u; y: 67 * T.u; width: 132 * T.u; height: 40 * T.u; border-radius: 6 * T.u; background: T.sunk;
+        accessible-role: AccessibleRole.button; accessible-label: (T.fr ? "Langue : " : "Language: ") + root.lang;
+        Rectangle { x: 2 * T.u; y: 2 * T.u; width: 128 * T.u; height: 36 * T.u; border-radius: 4 * T.u; background: ha.has-hover ? T.hover : T.control; }
+        Label { x: 14 * T.u; width: 82 * T.u; text: root.lang; }
+        Image { x: 98 * T.u; width: 24 * T.u; height: 24 * T.u; source: @image-url("icons/chevron_down.svg"); colorize: T.ico; }
+        ha := TouchArea { mouse-cursor: pointer; clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + 44 * T.u); } }
+    }
+    if root.state == 1: Rectangle { x: 0px; y: 121 * T.u; height: 240 * T.u;
+        for w[i] in [250, 280, 230, 260]: Rectangle { x: 28 * T.u; y: i * 60 * T.u; width: 300 * T.u; height: 60 * T.u;
+            Rectangle { x: 0px; y: 14 * T.u; width: w * T.u; height: 12 * T.u; border-radius: 4 * T.u; background: T.hover; }
+            Rectangle { x: 0px; y: 36 * T.u; width: 130 * T.u; height: 10 * T.u; border-radius: 4 * T.u; background: T.control; } }
+    }
+    flick := Flickable { x: 0px; y: 121 * T.u; width: 100%; height: parent.height - 272 * T.u; interactive: false; visible: root.state == 0; content-width: self.width; content-height: root.hits.length * 60 * T.u;
+        for h[i] in root.hits: Rectangle { x: 0px; y: i * 60 * T.u; width: 400 * T.u; height: 60 * T.u; opacity: root.getting >= 0 && root.getting != i ? 0.4 : 1;
+            accessible-role: AccessibleRole.button; accessible-label: h.name; accessible-action-default => { root.act("online", "get", "", i); }
+            Rectangle { x: 12 * T.u; y: 2 * T.u; width: 376 * T.u; height: 56 * T.u; border-radius: 4 * T.u; background: T.hover; visible: ta.has-hover || root.getting == i; }
+            Label { x: 28 * T.u; y: 9 * T.u; width: 344 * T.u; height: 20 * T.u; text: h.name; color: ta.has-hover || root.getting == i ? T.title : T.heading; }
+            Label { x: 28 * T.u; y: 31 * T.u; width: 220 * T.u; height: 20 * T.u; font-size: 12 * T.u; text: root.getting == i ? (T.fr ? "Téléchargement…" : "Downloading…") : h.note; color: h.same || root.getting == i ? T.accent : T.dim; }
+            Label { x: 250 * T.u; y: 31 * T.u; width: 126 * T.u; height: 20 * T.u; font-size: 12 * T.u; horizontal-alignment: right; text: h.count; color: T.dim; }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.act("online", "get", "", i); } }
+        }
+    }
+    if root.state == 0 && flick.content-height > flick.height + 1px: Rectangle { x: 393 * T.u; width: 3 * T.u; border-radius: 1.5 * T.u; background: T.knob-off;
+        y: flick.y - flick.content-y / flick.content-height * flick.height; height: flick.height * (flick.height / flick.content-height); }
+    if root.state == 0: Rectangle { x: 0px; y: parent.height - 150 * T.u; height: 90 * T.u;
+        Rectangle { x: 20 * T.u; y: 0px; width: 360 * T.u; height: 1px; background: T.rule; }
+        Label { x: 28 * T.u; y: 13 * T.u; width: 350 * T.u; height: 20 * T.u; font-size: 12 * T.u; color: T.dim; text: T.fr ? "Un clic télécharge et affiche les sous-titres." : "One click downloads and shows the subtitles."; }
+        Label { x: 28 * T.u; y: 35 * T.u; width: 350 * T.u; height: 20 * T.u; font-size: 12 * T.u; color: T.dim; text: T.fr ? "Sous-titres fournis par OpenSubtitles.com." : "Subtitles provided by OpenSubtitles.com."; }
+    }
+    if root.state >= 2: Rectangle { x: 0px; y: 121 * T.u; height: parent.height - 190 * T.u; clip: true;
+        VerticalLayout { alignment: center; spacing: 12 * T.u; padding-left: 20 * T.u; padding-right: 20 * T.u;
+            Image { height: 52 * T.u; source: root.state == 2 ? @image-url("icons/search.svg") : root.state == 3 ? @image-url("icons/streaming.svg") : @image-url("icons/subtitles.svg"); colorize: T.mark; image-fit: contain; }
+            Label { height: 24 * T.u; text: root.head; font-size: 16 * T.u; font-weight: 700; color: T.title; horizontal-alignment: center; }
+            Label { text: root.text; color: T.dim; horizontal-alignment: center; wrap: word-wrap; }
+            if root.button != "": Rectangle { height: 44 * T.u; Bar { x: 0px; y: 10 * T.u; text: root.button; main: root.main; clicked => { root.act("online", root.action, "", 0); } } }
+        }
+    }
+    Bar { y: parent.height - 52 * T.u; text: T.fr ? "Choisir un fichier sur ce PC" : "Choose a file on this computer"; clicked => { root.act("title", "addsubs", "", 0); } }
+}
+
+// Préréglages des sous-titres : le nom en cours, et la liste qui s'ouvre au-dessus.
+component Presets inherits Rectangle {
+    in property <[Preset]> list; in property <string> now; in property <length> room;
+    callback act(string, string);
+    property <bool> open; property <int> sure: -1;
+    property <length> shown: min(root.list.length, 5) * 50 * T.u;
+    property <string> title: root.now != "" ? root.now : T.fr ? "Par défaut" : "Default";
+    height: 108 * T.u; background: T.header;
+    Rectangle { y: 0; height: 1px; background: T.rule; }
+    if root.open: TouchArea { y: root.height - self.height; height: root.room; clicked => { root.open = false; } scroll-event(e) => { accept } }
+    Rectangle { x: 20 * T.u; y: 14 * T.u; width: 360 * T.u; height: 42 * T.u; border-radius: 5 * T.u; background: na.has-hover ? T.hover : T.control;
+        accessible-role: button; accessible-label: (T.fr ? "Préréglage : " : "Preset: ") + root.title; accessible-action-default => { root.open = !root.open; }
+        Label { x: 16 * T.u; width: 210 * T.u; text: root.title; font-weight: 700; color: T.title; }
+        Label { x: 230 * T.u; width: 90 * T.u; horizontal-alignment: right; font-size: 12 * T.u; color: T.dim; text: T.fr ? "Préréglage" : "Preset"; }
+        Image { x: 328 * T.u; width: 24 * T.u; height: 24 * T.u; source: @image-url("icons/chevron_down.svg"); colorize: T.ico; transform-rotation: root.open ? 0deg : 180deg; }
+        na := TouchArea { mouse-cursor: pointer; clicked => { root.sure = -1; root.open = !root.open; } }
+    }
+    Rectangle { x: 20 * T.u; y: 64 * T.u; width: 360 * T.u; height: 36 * T.u;
+        accessible-role: button; accessible-label: al.text; accessible-action-default => { root.act("prefs", ""); }
+        HorizontalLayout { alignment: center; spacing: 8 * T.u;
+            VerticalLayout { alignment: center; Image { width: 18 * T.u; height: 18 * T.u; source: @image-url("icons/playback_settings.svg"); colorize: aa.has-hover ? T.ico-hover : T.ico; } }
+            al := Label { font-size: 13 * T.u; text: T.fr ? "Ouvrir les réglages avancés" : "Open advanced settings"; color: aa.has-hover ? T.title : T.text; } }
+        aa := TouchArea { mouse-cursor: pointer; clicked => { root.act("prefs", ""); } }
+    }
+    if root.open: Rectangle {
+        x: 20 * T.u; width: 360 * T.u; height: root.shown + (root.now != "" ? 91 : 55) * T.u; y: 6 * T.u - self.height; border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; clip: true;
+        TouchArea { }
+        Flickable { x: 0; y: 6 * T.u; width: 100%; height: root.shown; interactive: false; content-width: self.width; content-height: root.list.length * 50 * T.u;
+            for p[i] in root.list: Rectangle { x: 6 * T.u; y: i * 50 * T.u; width: 348 * T.u; height: 48 * T.u; border-radius: 4 * T.u; background: ra.has-hover || xa.has-hover || p.on ? T.hover : transparent;
+                accessible-role: AccessibleRole.button; accessible-label: p.name; accessible-action-default => { root.open = false; root.act("pick", p.id); }
+                if p.on: Image { x: 10 * T.u; width: 22 * T.u; height: 22 * T.u; source: @image-url("icons/check_active.svg"); colorize: T.accent; }
+                Label { x: 42 * T.u; y: 5 * T.u; width: 250 * T.u; height: 20 * T.u; text: p.name; font-weight: 700; color: p.on ? T.strong : T.title; }
+                Label { x: 42 * T.u; y: 25 * T.u; width: 250 * T.u; height: 18 * T.u; text: p.note; font-size: 12 * T.u; color: T.dim; }
+                ra := TouchArea { mouse-cursor: pointer; clicked => { root.open = false; root.act("pick", p.id); } }
+                // supprimer : un premier clic demande, le second le fait
+                if p.id != "": Rectangle { x: parent.width - self.width - 4 * T.u; width: (root.sure == i ? 88 : 36) * T.u; height: 36 * T.u;
+                    accessible-role: AccessibleRole.button; accessible-label: T.fr ? "Supprimer" : "Delete";
+                    if root.sure == i: Label { text: T.fr ? "Supprimer ?" : "Delete?"; font-size: 12 * T.u; font-weight: 700; color: T.cut; }
+                    if root.sure != i && (ra.has-hover || xa.has-hover): Image { width: 20 * T.u; height: 20 * T.u; source: @image-url("icons/remove.svg"); colorize: xa.has-hover ? T.ico-hover : T.ico; } }
+                xa := TouchArea { enabled: p.id != ""; x: parent.width - self.width - 4 * T.u; width: (root.sure == i ? 88 : 36) * T.u; height: 36 * T.u; mouse-cursor: pointer;
+                    clicked => { if (root.sure == i) { root.sure = -1; root.act("drop", p.id); } else { root.sure = i; } } }
+            }
+        }
+        Rectangle { y: root.shown + 6 * T.u; height: 1px; background: T.rule; }
+        for w[i] in [T.fr ? "Nouveau préréglage" : "New preset", (T.fr ? "Mettre « " : "Update “") + root.now + (T.fr ? " » à jour" : "”")]: Rectangle {
+            x: 6 * T.u; y: root.shown + (10 + 38 * i) * T.u; width: 348 * T.u; height: 38 * T.u; visible: i == 0 || root.now != ""; border-radius: 4 * T.u; background: wa.has-hover ? T.hover : transparent;
+            accessible-role: AccessibleRole.button; accessible-label: w; accessible-action-default => { root.open = false; root.act(i == 0 ? "new" : "update", ""); }
+            Image { x: 10 * T.u; width: 22 * T.u; height: 22 * T.u; source: i == 0 ? @image-url("icons/add.svg") : @image-url("icons/refresh.svg"); colorize: i == 0 ? T.accent : T.ico; }
+            Label { x: 42 * T.u; width: 296 * T.u; text: w; font-weight: i == 0 ? 700 : 400; color: i == 0 ? T.accent : T.title; }
+            wa := TouchArea { mouse-cursor: pointer; clicked => { root.open = false; root.act(i == 0 ? "new" : "update", ""); } }
+        }
+    }
+}
 // Panneau flottant à droite, au-dessus de la barre du bas.
 export component Panel inherits Rectangle {
     in property <string> group;
     in property <string> tab;
     in property <[Row]> rows;
     in property <length> room;
+    in property <bool> online; in property <[Hit]> hits; in property <int> online-state; in property <int> getting; in property <string> query; in property <string> lang;
+    in property <string> head; in property <string> text; in property <string> button; in property <string> action; in property <bool> main;
+    callback online-menu(length, length);
     callback act(string, string, string, float);
     callback show-tab(string);
+    in property <[Preset]> presets; in property <string> preset; callback preset-act(string, string);
     public function to-top() { flick.content-y = 0px; }
     property <[Tab]> tabs: root.group == "tracks" ? [
         { id: "video", text: T.fr ? "Vidéo" : "Video", icon: @image-url("icons/video.svg"), active: Ico.video },
@@ -162,15 +315,19 @@ export component Panel inherits Rectangle {
         }
     }
     flick := Flickable {
-        x: 0px; y: 51 * T.u; width: 100%; height: parent.height - 52 * T.u - (root.group == "tracks" ? 62 * T.u : 0px); interactive: false;
+        x: 0px; y: 51 * T.u; width: 100%; height: parent.height - 52 * T.u - (root.group == "tracks" ? 62 * T.u : root.tab == "sset" ? 108 * T.u : 0px); interactive: false;
         content-width: self.width; content-height: list.preferred-height + 8 * T.u;
         list := VerticalLayout { alignment: start; for r[i] in root.rows: Line { it: r; index: i; act(k, id, v, at) => { root.act(k, id, v, at); } } }
     }
     if flick.content-height > flick.height + 1px: Rectangle { x: 394 * T.u; width: 3 * T.u; border-radius: 1.5 * T.u; background: T.knob-off;
         y: flick.y - flick.content-y / flick.content-height * flick.height; height: flick.height * (flick.height / flick.content-height); }
+    if root.tab == "sset": Presets { x: 1px; y: parent.height - self.height - 1px; width: parent.width - 2px; border-bottom-left-radius: 9 * T.u; border-bottom-right-radius: 9 * T.u; list: root.presets; now: root.preset; room: parent.height; act(k, n) => { root.preset-act(k, n); } }
     if root.group == "tracks": Rectangle {
         x: 20 * T.u; y: parent.height - 52 * T.u; width: 360 * T.u; height: 32 * T.u; border-radius: 4 * T.u; background: pa.has-hover ? T.control : T.sunk;
         Label { text: T.fr ? "Afficher les préférences" : "Show preferences"; font-weight: 700; color: T.dim; }
         pa := TouchArea { mouse-cursor: pointer; clicked => { root.act("button", "prefs", "", 0); } }
     }
+    if root.online && root.tab == "subs": Online { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; border-radius: 9 * T.u; clip: true;
+        hits: root.hits; state: root.online-state; getting: root.getting; query: root.query; lang: root.lang; head: root.head; text: root.text; button: root.button; action: root.action; main: root.main;
+        act(k, id, v, at) => { root.act(k, id, v, at); } menu(x, y) => { root.online-menu(x, y); } }
 }

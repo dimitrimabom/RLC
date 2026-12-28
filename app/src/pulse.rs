@@ -88,6 +88,16 @@ pub fn sleeve(i: &image::DynamicImage) -> Pixels {
     }
     out
 }
+/// La pochette en grand derrière l'autre : floue et très sombre. Un grain léger évite les marches entre deux teintes.
+pub fn backdrop(i: &image::DynamicImage) -> slint::SharedPixelBuffer<slint::Rgb8Pixel> {
+    const DARK: f32 = 0.2;
+    let small = image::imageops::blur(&i.thumbnail(200, 200).to_rgb8(), 3.5);
+    let (w, h) = (small.width() * 4, small.height() * 4);
+    let mut big = image::imageops::resize(&small, w, h, image::imageops::FilterType::Triangle);
+    let mut z = 0x9e3779b97f4a7c15u64;
+    for v in big.iter_mut() { z ^= z << 13; z ^= z >> 7; z ^= z << 17; *v = (*v as f32 * DARK + (z >> 40) as f32 / (1u64 << 24) as f32) as u8 }
+    slint::SharedPixelBuffer::clone_from_slice(big.as_raw(), w, h)
+}
 /// Le dessin propre au fichier, de plus en plus ouvert.
 pub fn rings(name: &str) -> Vec<Pixels> {
     (0..STEPS).filter_map(|i| {

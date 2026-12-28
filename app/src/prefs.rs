@@ -6,9 +6,9 @@ use std::rc::Rc;
 pub const ACCENTS: [u32; 10] = [0x38BDF8, 0xD37918, 0xE15032, 0xC49E23, 0x19A234, 0x18AAD3, 0x185DD3, 0x8E42FF, 0xF052B3, 0xAFAFAF];
 const PAGES: [(&str, &str, &str, &str); 9] = [("general", "Général", "General", "preferences"), ("interface", "Interface", "Interface", "interface"), ("privacy", "Confidentialité", "Privacy", "privacy"), ("controls", "Commandes", "Controls", "hotkeys"),
     ("playback", "Lecture", "Playback", "playback"), ("video", "Vidéo", "Video", "video"), ("audio", "Audio", "Audio", "audio"), ("subs", "Sous-titres", "Subtitles", "subtitles"), ("library", "Bibliothèque", "Library", "folder")];
-const LANGS: [(&str, &str, &str, &str); 9] = [("", "Celle du fichier", "The file's own", ""), ("fr", "Français", "French", "fre,fra,fr"), ("en", "Anglais", "English", "eng,en"), ("es", "Espagnol", "Spanish", "spa,es"), ("de", "Allemand", "German", "ger,deu,de"), ("it", "Italien", "Italian", "ita,it"), ("pt", "Portugais", "Portuguese", "por,pt"), ("ja", "Japonais", "Japanese", "jpn,ja"), ("ar", "Arabe", "Arabic", "ara,ar")];
+pub const LANGS: [(&str, &str, &str, &str); 9] = [("", "Celle du fichier", "The file's own", ""), ("fr", "Français", "French", "fre,fra,fr"), ("en", "Anglais", "English", "eng,en"), ("es", "Espagnol", "Spanish", "spa,es"), ("de", "Allemand", "German", "ger,deu,de"), ("it", "Italien", "Italian", "ita,it"), ("pt", "Portugais", "Portuguese", "por,pt"), ("ja", "Japonais", "Japanese", "jpn,ja"), ("ar", "Arabe", "Arabic", "ara,ar")];
 /// Ce que VLC ne lit qu'à son démarrage.
-const ENGINE: [&str; 6] = ["sameVol", "hwdec", "deint", "audLang", "subLang", "subsOn"];
+const ENGINE: [&str; 4] = ["sameVol", "hwdec", "deint", "audLang"];
 fn row(kind: &str, id: &str, text: &str) -> Row { Row { kind: kind.into(), id: id.into(), text: text.into(), ..Default::default() } }
 
 impl App {
@@ -46,7 +46,7 @@ impl App {
         self.wake()
     }
     pub fn close_prefs(self: &Rc<Self>) { let ui = self.ui(); ui.set_prefs_open(false); ui.invoke_refocus(); self.keep(); self.card() }
-    fn choices(&self, id: &str) -> Vec<(String, String)> {
+    pub fn choices(&self, id: &str) -> Vec<(String, String)> {
         let l = |v: &[(&str, &'static str, &'static str)]| v.iter().map(|(a, f, e)| (a.to_string(), self.l(f, e).to_string())).collect::<Vec<_>>();
         let clicks = [("", "Rien", "Nothing"), ("play", "Lecture ou pause", "Play or pause"), ("full", "Plein écran", "Full screen"), ("mute", "Couper le son", "Mute")];
         match id {
@@ -64,6 +64,7 @@ impl App {
             "stereo" => l(&[("1", "Stéréo", "Stereo"), ("7", "Mono", "Mono"), ("3", "Gauche", "Left"), ("4", "Droite", "Right"), ("2", "Stéréo inversée", "Reverse stereo")]),
             "eq" => std::iter::once((String::new(), self.l("Aucun", "None").to_string())).chain(self.eq_names.borrow().iter().map(|n| (n.clone(), n.clone()))).collect(),
             "subColor" => l(&[("", "Blanc", "White"), ("16776960", "Jaune", "Yellow"), ("65280", "Vert", "Green"), ("65535", "Cyan", "Cyan"), ("12105912", "Gris", "Gray")]),
+            "subFont" => crate::panel::FONTS.iter().map(|f| (f.0.to_string(), f.1.to_string())).collect(),
             "audLang" | "subLang" => LANGS.iter().map(|x| (x.0.to_string(), self.l(x.1, x.2).to_string())).collect(),
             _ => vec![],
         }
@@ -84,7 +85,7 @@ impl App {
                 if pylon::there() { l.extend([head("Pylon", "Pylon"), note("Dossiers, positions, playlists, signets et réglages. Rien n'est changé dans Pylon.", "Folders, positions, playlists, bookmarks and settings. Nothing is changed in Pylon."), row("gap", "", ""), button("import", "Reprendre mes données de Pylon", "Take over my Pylon data")]) }
                 l.extend([row("gap", "", ""), button("hello", "Revoir l'écran de bienvenue", "Show the welcome screen again")]);
                 l.extend([head("Mises à jour", "Updates"), flip("updates", "Regarder sur GitHub au démarrage", "Check GitHub at startup"), button("look", "Rechercher une mise à jour", "Check for updates")]);
-                if let Some((v, _)) = &*self.news.found.borrow() { l.extend([row("note", "", &format!("RLC {v} {}", self.l("est disponible", "is available"))), button("page", "Ouvrir la page de téléchargement", "Open the download page")]) }
+                if let Some(f) = &*self.news.found.borrow() { l.extend([row("note", "", &format!("RLC {} {}", f.v, self.l("est disponible", "is available"))), button("update", "Mettre à jour", "Update")]) }
                 l.extend([head("À propos", "About"), row("note", "", &format!("RLC {}, {}", env!("CARGO_PKG_VERSION"), self.l("lecture assurée par VLC (libVLC 3)", "playback by VLC (libVLC 3)"))), note("Le moteur vient de VideoLAN. Licences : dossier « licenses » de RLC.", "The engine comes from VideoLAN. Licenses: RLC's “licenses” folder.")]);
                 if crate::crash::report().exists() { l.extend([head("Dernier plantage", "Last crash"), note("Le rapport reste sur cet ordinateur. Joins-le si tu signales un problème.", "The report stays on this computer. Attach it when you report a problem."), row("gap", "", ""), button("crash", "Ouvrir le rapport", "Open the report")]) }
                 l
@@ -105,8 +106,19 @@ impl App {
             "video" => vec![head("Décodage", "Decoding"), pick("hwdec", "Accélération par la carte graphique", "Hardware acceleration"), pick("deint", "Désentrelacer", "Deinterlace"),
                 head("Couleurs", "Colors"), slide("hue", "Teinte", "Hue", "°"), slide("bri", "Luminosité", "Brightness", ""), slide("con", "Contraste", "Contrast", ""), slide("sat", "Saturation", "Saturation", ""), slide("gam", "Gamma", "Gamma", ""), row("gap", "", ""), button("picreset", "Remettre l'image d'origine", "Reset the picture")],
             "audio" => vec![head("Volume", "Volume"), pick("startVol", "Volume au démarrage", "Volume at startup"), pick("volMax", "Volume maximum", "Maximum volume"), flip("sameVol", "Même volume d'un fichier à l'autre", "Same volume from one file to the next"), head("Son", "Sound"), pick("audLang", "Langue préférée", "Preferred language"), pick("stereo", "Mode stéréo", "Stereo mode"), pick("eq", "Égaliseur", "Equalizer")],
-            "subs" => vec![head("Chargement", "Loading"), flip("subsOn", "Charger les sous-titres posés à côté de la vidéo", "Load subtitles found next to the video"), pick("subLang", "Langue préférée", "Preferred language"),
-                head("Apparence", "Appearance"), pick("subColor", "Couleur du texte", "Text color"), slide("subSize", "Taille", "Size", " %"), slide("subOutline", "Contour", "Outline", " px"), slide("subOffset", "Décalage vertical", "Vertical offset", " px"), slide("subBg", "Opacité du fond", "Background opacity", " %"), flip("subBold", "Gras", "Bold")],
+            "subs" => {
+                let mut l = vec![head("Chargement", "Loading"), flip("subsOn", "Charger les sous-titres posés à côté de la vidéo", "Load subtitles found next to the video"), flip("subBar", "Montrer les sous-titres dans la barre de lecture", "Show the subtitles in the seek bar"), pick("subLang", "Langue préférée", "Preferred language"),
+                head("Apparence", "Appearance"), pick("subFont", "Police", "Font"), pick("subColor", "Couleur du texte", "Text color"), slide("subSize", "Taille", "Size", " %"), slide("subOutline", "Contour", "Outline", " px"), slide("subOffset", "Position verticale", "Vertical position", " px"), slide("subBg", "Opacité du fond", "Background opacity", " %"), flip("subBold", "Gras", "Bold")];
+                if self.online_ready() {
+                    l.push(head("Sous-titres en ligne", "Online subtitles"));
+                    match self.account_name() {
+                        Some(n) => l.extend([row("note", "", &format!("{} {n}", self.l("Compte OpenSubtitles :", "OpenSubtitles account:"))), row("gap", "", ""), button("osLeave", "Déconnecter le compte", "Disconnect the account")]),
+                        None => l.extend([note("Sans compte, le nombre de téléchargements par jour est plus petit.", "Without an account, you get fewer downloads per day."), row("field", "osUser", self.l("Nom OpenSubtitles", "OpenSubtitles name")), row("field", "osPass", self.l("Mot de passe", "Password")),
+                            row("gap", "", ""), button("osJoin", "Connecter mon compte", "Connect my account"), row("gap", "", ""), button("osSite", "Créer un compte gratuit", "Create a free account")]),
+                    }
+                }
+                l
+            }
             _ => {
                 let mut l = vec![head("Dossiers suivis", "Media folders")];
                 let d = self.shelf.lib.read();
@@ -161,9 +173,12 @@ impl App {
             ("key", _) => { let same = *self.catching.borrow() == id; *self.catching.borrow_mut() = if same { String::new() } else { id.into() }; self.ui().invoke_refocus() }
             ("unkey", _) => { self.catching.borrow_mut().clear(); self.set.set(&format!("key:{id}"), "none"); self.keep() }
             (_, "keysreset") => self.keys_reset(),
+            (_, "osJoin") => self.account_join(),
+            (_, "osLeave") => self.account_leave(),
+            (_, "osSite") => crate::net::browse("https://www.opensubtitles.com/"),
             (_, "look") => self.look(true),
             (_, "crash") => crate::net::browse(&crate::crash::report().to_string_lossy()),
-            (_, "page") => if let Some((_, u)) = &*self.news.found.borrow() { crate::net::browse(u) },
+            (_, "update") => return self.offer(),
             (_, "hello") => return self.hello(),
             (_, "forget") => { self.shelf.lib.forget(); self.shelf.lib.save(); self.show_shelf(); self.toast(self.l("Historique effacé", "History cleared")) }
             (_, "picreset") => { self.set.clear(&["hue", "bri", "con", "sat", "gam"]); self.apply("hue") }
@@ -179,7 +194,9 @@ impl App {
             "titleFile" => self.ui().set_show_name(self.set.on(id)),
             "volMax" => { let v = self.level.get(); if v > self.top() { self.set_level(v) } }
             "repeat" => self.ends(),
+            "subsOn" => { let f = self.file.borrow().clone(); if let Some(f) = f { self.find_subs(&f); self.refresh() } }
             _ if ENGINE.contains(&id) => { let a = self.clone(); self.restyle.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(600), move || a.restart()) }
+            "subSize" => { self.set.set("subExact", false); self.apply(id) }
             _ if id.starts_with("sub") || ["hue", "bri", "con", "sat", "gam"].contains(&id) => self.apply(id),
             _ => {}
         }
@@ -194,12 +211,12 @@ impl App {
         if s.on("sameVol") { o.extend(["--audio-filter=normvol:gain", "--gain-value=2.5"].map(String::from)) }      // baisse ce qui est fort, puis remonte l'ensemble
         let v = s.text("deint"); if !v.is_empty() { o.push(format!("--deinterlace={v}")) }
         for (id, k) in [("audLang", "audio"), ("subLang", "sub")] { let v = s.text(id); if let Some(l) = LANGS.iter().find(|l| l.0 == v && !v.is_empty()) { o.push(format!("--{k}-language={}", l.3)) } }
-        if !s.on("subsOn") { o.push("--no-sub-autodetect-file".into()) }
+        o.push("--no-sub-autodetect-file".into());      // RLC les cherche lui-même
         o
     }
     pub fn bind_prefs(self: &Rc<Self>, ui: &crate::Main) {
         let a = self.clone(); ui.on_pref_page(move |p| { a.catching.borrow_mut().clear(); *a.page.borrow_mut() = (p.into(), String::new()); a.show_prefs(); a.ui().invoke_pref_top() });
-        let a = self.clone(); ui.on_pref_act(move |k, i, _, at| a.pref(&k, &i, at));
+        let a = self.clone(); ui.on_pref_act(move |k, i, v, at| if k == "field" { a.account_type(&i, &v) } else { a.pref(&k, &i, at) });
         let a = self.clone(); ui.on_pref_drop(move |i, x, y| a.pref_menu(&i, x, y));
         let a = self.clone(); ui.on_pref_away(move || { a.catching.borrow_mut().clear(); a.close_prefs() });
         let a = self.clone(); ui.on_pref_find(move |t| { a.page.borrow_mut().1 = t.trim().to_lowercase(); a.show_prefs(); a.ui().invoke_pref_top() });

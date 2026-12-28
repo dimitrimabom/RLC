@@ -10,7 +10,7 @@ pub struct Action { pub id: &'static str, pub fr: &'static str, pub en: &'static
 const fn a(id: &'static str, fr: &'static str, en: &'static str, key: &'static str, on: On) -> Action { Action { id, fr, en, key, also: &[], on } }
 const fn b(id: &'static str, fr: &'static str, en: &'static str, key: &'static str, also: &'static [&'static str], on: On) -> Action { Action { id, fr, en, key, also, on } }
 /// Les noms sont ceux de Pylon : ses raccourcis se reprennent tels quels. « # » ouvre un groupe.
-pub const ACTIONS: [Action; 50] = [
+pub const ACTIONS: [Action; 61] = [
     a("#", "Raccourcis : lecture", "Shortcuts: playback", "", Any),
     a("play", "Lecture ou pause", "Play or pause", "Space", Any), a("stop", "Arrêter", "Stop", "S", Player), b("next", "Fichier suivant", "Next file", "N", &[">"], Player), b("prev", "Fichier précédent", "Previous file", "P", &["<"], Player),
     a("seek:-5", "Reculer de 5 s", "Back 5 s", "Left", Player), a("seek:5", "Avancer de 5 s", "Forward 5 s", "Right", Player),
@@ -23,13 +23,17 @@ pub const ACTIONS: [Action; 50] = [
     a("bookmark", "Ajouter un signet", "Add a bookmark", "Ctrl+B", Player), a("favorite", "Ajouter aux favoris ou retirer", "Add to or remove from favorites", "", Player), a("time", "Afficher le temps", "Show the time", "T", Player),
     a("#", "Raccourcis : son, sous-titres, image", "Shortcuts: sound, subtitles, picture", "", Any),
     a("volUp", "Monter le son", "Volume up", "Up", Player), a("volDown", "Baisser le son", "Volume down", "Down", Player), a("mute", "Couper le son", "Mute", "M", Any), a("audio", "Piste audio suivante", "Next audio track", "B", Player),
-    a("audioEarlier", "Son plus tôt", "Audio earlier", "J", Player), a("audioLater", "Son plus tard", "Audio later", "K", Player), a("subs", "Sous-titres suivants", "Next subtitles", "V", Player), a("subsEarlier", "Sous-titres plus tôt", "Subtitles earlier", "G", Player), a("subsLater", "Sous-titres plus tard", "Subtitles later", "H", Player),
+    a("audioEarlier", "Son plus tôt", "Audio earlier", "J", Player), a("audioLater", "Son plus tard", "Audio later", "K", Player), a("subs", "Sous-titres suivants", "Next subtitles", "V", Player), b("subsEarlier", "Sous-titres plus tôt", "Subtitles earlier", "G", &["["], Player), b("subsLater", "Sous-titres plus tard", "Subtitles later", "H", &["]"], Player),
     a("aspect", "Format de l'image", "Aspect ratio", "A", Player), a("crop", "Rognage", "Crop", "C", Player),
     a("#", "Raccourcis : fenêtre et fichiers", "Shortcuts: window and files", "", Any),
     b("fullscreen", "Plein écran", "Full screen", "F", &["F11"], Player), a("controls", "Garder les barres en plein écran", "Keep the bars in full screen", "I", Player), a("mini", "Petite fenêtre", "Small window", "W", Player), a("queue", "File d'attente", "Queue", "Q", Player),
     a("left", "Bibliothèque à côté de la vidéo", "Library beside the video", "L", Player), a("library", "Bibliothèque", "Library", "Ctrl+L", Any),
     a("open", "Ouvrir un fichier", "Open a file", "Ctrl+O", Any), a("folder", "Ouvrir un dossier", "Open a folder", "Ctrl+F", Player), a("stream", "Ouvrir un flux réseau", "Open a network stream", "Ctrl+N", Any), a("paste", "Ouvrir l'adresse ou le fichier copié", "Open the copied link or file", "Ctrl+V", Player),
     a("convert", "Convertir", "Convert", "Ctrl+R", Any), a("find", "Chercher dans la bibliothèque", "Search the library", "Ctrl+F", Library), a("settings", "Réglages", "Settings", "Ctrl+P", Any), a("quit", "Quitter", "Quit", "Ctrl+Q", Any),
+    a("#", "Raccourcis : affichage de la bibliothèque", "Shortcuts: library view", "", Library),
+    a("look:xl", "Très grandes icônes", "Extra large icons", "Ctrl+1", Library), a("look:l", "Grandes icônes", "Large icons", "Ctrl+2", Library), a("look:m", "Icônes moyennes", "Medium icons", "Ctrl+3", Library), a("look:s", "Petites icônes", "Small icons", "Ctrl+4", Library),
+    a("look:list", "Liste", "List", "Ctrl+5", Library), a("look:details", "Détails", "Details", "Ctrl+6", Library), a("look:tiles", "Mosaïque", "Tiles", "Ctrl+7", Library),
+    b("zoom:1", "Agrandir les vignettes", "Larger thumbnails", "Ctrl++", &["Ctrl+="], Library), a("zoom:-1", "Réduire les vignettes", "Smaller thumbnails", "Ctrl+-", Library), a("zoom:0", "Taille normale des vignettes", "Normal thumbnail size", "Ctrl+0", Library),
 ];
 /// Navigation de la bibliothèque : fixe.
 const TURN: [(&str, bool); 3] = [("Backspace", true), ("Alt+Left", true), ("Alt+Right", false)];
@@ -45,6 +49,8 @@ pub fn combo(t: &str, mut ctrl: bool, mut shift: bool, mut alt: bool) -> Option<
             let mut l = t.chars();
             let c = l.next().filter(|c| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(c))?;
             if l.next().is_some() { return None }
+ // Ctrl + la rangée des chiffres : le chiffre, même sur un clavier français où elle donne « & é " »
+            let c = if ctrl && !alt { crate::sys::digit(c).unwrap_or(c) } else { c };
             // « + », « > »… demandent déjà Maj ou AltGr sur certains claviers
             if !c.is_alphabetic() { shift = false; if ctrl && alt { (ctrl, alt) = (false, false) } }
             c.to_uppercase().collect()
@@ -101,12 +107,14 @@ impl App {
             let long = match n.abs() { 3 => self.set.num("skip1") as i64, 10 => self.set.num("skip2") as i64, 60 => self.set.num("skip3") as i64, 300 => self.set.num("skip4") as i64, _ => 5 };
             return self.skip(n.signum() * long)
         }
+        if let Some(s) = id.strip_prefix("look:") { return self.look_at(s) }
+        if let Some(s) = id.strip_prefix("zoom:") { return match s { "0" => self.look_at("m"), s => self.lib_zoom(s.parse().unwrap_or(0.0)) } }
         match id {
             "play" => if some || !ui.get_lib_open() { self.play() }, "stop" => self.halt(), "next" => self.go(1), "prev" => self.go(-1), "frame" => self.frame(true), "frameBack" => self.frame(false),
             "slower" => self.speed(-1), "normal" => self.speed(0), "faster" => self.speed(1), "bookmark" => self.add_mark(), "favorite" => self.favorite(None),
             "time" => { let v = self.vlc(); self.say(&format!("{} / {}", clock(v.time()), clock(v.length()))) }
             "volUp" => self.step(1), "volDown" => self.step(-1), "mute" => self.mute(), "audio" => self.cycle(Kind::Audio), "subs" => self.cycle(Kind::Subs),
-            "audioEarlier" => self.nudge("adelay", -0.05), "audioLater" => self.nudge("adelay", 0.05), "subsEarlier" => self.nudge("sdelay", -0.05), "subsLater" => self.nudge("sdelay", 0.05),
+            "audioEarlier" => self.nudge("adelay", -0.05), "audioLater" => self.nudge("adelay", 0.05), "subsEarlier" => self.shift_subs(self.set.num("sdelay") - 0.1), "subsLater" => self.shift_subs(self.set.num("sdelay") + 0.1),
             "aspect" => self.turn("aspect", &panel::RATIOS), "crop" => self.turn("crop", &panel::CROPS), "fullscreen" => self.fullscreen(),
             "controls" => { if ui.get_full() { self.pinned.set(!self.pinned.get()) } self.wake() }
             "mini" => self.mini(), "queue" => self.show_panel("lists", "queue"), "left" => self.beside(),

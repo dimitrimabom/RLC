@@ -122,6 +122,8 @@ pub fn glide(to: Spot, _: bool) {
     if !full && !to.big { hold(to.at) }
 }
 pub fn minimize() { win(|w| w.set_minimized(true)); }
+/// Ramène devant une fenêtre réduite.
+pub fn wake() { win(|w| { w.set_minimized(false); w.focus_window() }); }
 /// Agrandit la fenêtre, ou lui rend sa taille.
 pub fn zoom() { me(|m| m.want.set(None)); win(|w| w.set_maximized(!w.is_maximized())); }
 pub fn center(size: Option<(i32, i32)>) {
@@ -206,3 +208,5 @@ fn tidy() {
         if tall.abs_diff(s.height) > 1 { let _ = w.request_inner_size(PhysicalSize::new(s.width, tall)); }
     }));
 }
+/// Sous Linux, Ctrl + molette arrive par l'interface.
+pub fn pinch(_: bool) {}

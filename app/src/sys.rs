@@ -99,6 +99,49 @@ pub fn save_as(ui: &Main, at: &Path, ext: &str) -> Option<PathBuf> {
     };
     run().ok()
 }
+/// Demande avec en-têtes et contenu : (code, réponse). Seules les adresses http(s) passent.
+pub fn ask_net(verb: &str, url: &str, agent: &str, heads: &[(&str, String)], body: &[u8], limit: usize) -> Option<(u32, Vec<u8>)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let safe = match scheme { "https" => true, "http" => false, _ => return None };
+    let (site, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let (site, port) = match site.split_once(':') { Some((s, p)) => (s, p.parse().ok()?), None => (site, if safe { 443 } else { 80 }) };
+    unsafe {
+        let net = InternetOpenW(&HSTRING::from(agent), INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0);
+        if net.is_null() { return None }
+        let wait = 15_000u32;
+        for o in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] { let _ = InternetSetOptionW(Some(net), o, Some(&wait as *const u32 as _), 4); }
+        let at = InternetConnectW(net, &HSTRING::from(site), port, None, None, INTERNET_SERVICE_HTTP, 0, None);
+        let flags = INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | if safe { INTERNET_FLAG_SECURE } else { 0 };
+        let f = if at.is_null() { at } else { HttpOpenRequestW(at, &HSTRING::from(verb), &HSTRING::from(format!("/{path}")), None, None, None, flags, None) };
+        let head: Vec<u16> = heads.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect::<String>().encode_utf16().collect();
+        let (mut code, mut n, mut out) = (0u32, 4u32, vec![]);
+        let mut ok = !f.is_null() && HttpSendRequestW(f, Some(&head), (!body.is_empty()).then_some(body.as_ptr() as _), body.len() as u32).is_ok()
+            && HttpQueryInfoW(f, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut code as *mut u32 as _), &mut n, None).is_ok();
+        let mut b = [0u8; 16384];
+        while ok {
+            let mut n = 0;
+            ok = InternetReadFile(f, b.as_mut_ptr() as _, b.len() as u32, &mut n).is_ok() && out.len() + n as usize <= limit;
+            if n == 0 { break }
+            out.extend_from_slice(&b[..n as usize]);
+        }
+        for h in [f, at, net] { if !h.is_null() { let _ = InternetCloseHandle(h); } }
+        ok.then_some((code, out))
+    }
+}
+/// Garde un secret dans un fichier que seule cette session Windows peut relire.
+pub fn keep(p: &Path, b: &[u8]) -> bool { seal(b, true).is_some_and(|b| std::fs::write(p, b).is_ok()) }
+pub fn kept(p: &Path) -> Option<Vec<u8>> { seal(&std::fs::read(p).ok()?, false) }
+fn seal(b: &[u8], on: bool) -> Option<Vec<u8>> {
+    use windows::Win32::{Foundation::{LocalFree, HLOCAL}, Security::Cryptography::*};
+    let from = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as _ };
+    let mut to = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        if on { CryptProtectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to) } else { CryptUnprotectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to) }.ok()?;
+        let v = std::slice::from_raw_parts(to.pbData, to.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(to.pbData as _)));
+        Some(v)
+    }
+}
 /// Contenu d'une adresse http(s), refusé au-delà de `limit` octets.
 pub fn fetch(p: &str, limit: usize) -> Option<Vec<u8>> {
     let low = p.to_lowercase();
@@ -127,3 +170,45 @@ pub fn fetch(p: &str, limit: usize) -> Option<Vec<u8>> {
 }
 /// Ouvre une page dans le navigateur.
 pub fn browse(u: &str) { unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(u), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL); } }
+
+/// Télécharge vers un fichier, en disant où il en est.
+pub fn pull(u: &str, to: &std::path::Path, size: u64, done: &std::sync::atomic::AtomicU64, stop: &std::sync::atomic::AtomicBool) -> Result<(), crate::update::Why> {
+    use crate::update::Why;
+    use std::{io::Write, sync::atomic::Ordering::SeqCst};
+    let mut out = std::fs::File::create(to).map_err(|_| Why::Disk)?;
+    unsafe {
+        let net = InternetOpenW(w!("RLC"), INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0);
+        if net.is_null() { return Err(Why::Net) }
+        let wait = 20_000u32;
+        for o in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] { let _ = InternetSetOptionW(Some(net), o, Some(&wait as *const u32 as _), 4); }
+        let f = InternetOpenUrlW(net, &HSTRING::from(u), None, INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, None);
+        let (mut code, mut n) = (0u32, 4u32);
+        let ok = !f.is_null() && HttpQueryInfoW(f, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut code as *mut u32 as _), &mut n, None).is_ok() && code == 200;
+        let mut b = vec![0u8; 1 << 16];
+        let mut all = 0u64;
+        let r = loop {
+            if !ok { break Err(Why::Net) }
+            if stop.load(SeqCst) { break Err(Why::Stopped) }
+            let mut n = 0;
+            if InternetReadFile(f, b.as_mut_ptr() as _, b.len() as u32, &mut n).is_err() { break Err(Why::Net) }
+            if n == 0 { break if all == size { Ok(()) } else { Err(Why::Net) } }
+            all += n as u64;
+            if all > size { break Err(Why::Wrong) }
+            if out.write_all(&b[..n as usize]).is_err() { break Err(Why::Disk) }
+            done.store(all, SeqCst);
+        };
+        if !f.is_null() { let _ = InternetCloseHandle(f); }
+        let _ = InternetCloseHandle(net);
+        r
+    }
+}
+/// RLC a été posé par son installateur : il y a son désinstalleur à côté.
+pub fn installed() -> bool { std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("unins000.exe").exists())).unwrap_or(false) }
+pub fn install(_: &std::path::Path) -> Result<(), crate::update::Why> { Ok(()) }
+/// Lance l'installateur en arrière-plan : aucune fenêtre, aucune question. `again` : il rouvre RLC ensuite.
+pub fn replace(p: &std::path::Path, again: bool) -> bool {
+    let all = std::env::current_exe().is_ok_and(|e| ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).any(|d| e.starts_with(d)));
+    std::process::Command::new(p).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/FORCECLOSEAPPLICATIONS", if all { "/ALLUSERS" } else { "/CURRENTUSER" }, if again { "/relaunch=1" } else { "/relaunch=0" }]).spawn().is_ok()
+}
+/// Chiffre de la rangée du haut tenu en ce moment, quel que soit le clavier.
+pub fn digit(c: char) -> Option<char> { use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState; if c.is_alphabetic() && c.is_ascii() { return None } ('0'..='9').find(|d| unsafe { GetKeyState(*d as i32) } < 0) }

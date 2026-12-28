@@ -4,14 +4,15 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 /// Réglages qui ne valent que pour la séance : jamais écrits sur le disque.
-const BRIEF: [&str; 6] = ["speed", "adelay", "sdelay", "aspect", "crop", "zoom"];
+const BRIEF: [&str; 9] = ["speed", "adelay", "sdelay", "subSpeed", "subStay", "subPick", "aspect", "crop", "zoom"];
 /// id, minimum, maximum, pas, valeur de départ.
-const RANGES: [(&str, f64, f64, f64, f64); 19] = [
+const RANGES: [(&str, f64, f64, f64, f64); 22] = [
     ("defSpeed", 0.25, 2.0, 0.05, 1.0), ("hideAfter", 0.5, 10.0, 0.5, 2.5), ("volumeStep", 1.0, 20.0, 1.0, 5.0),
     ("skip1", 1.0, 30.0, 1.0, 3.0), ("skip2", 5.0, 60.0, 5.0, 10.0), ("skip3", 10.0, 300.0, 10.0, 60.0), ("skip4", 60.0, 900.0, 30.0, 300.0),
-    ("speed", 0.25, 2.0, 0.05, 1.0), ("adelay", -10.0, 10.0, 0.1, 0.0), ("sdelay", -10.0, 10.0, 0.1, 0.0),
+    ("speed", 0.25, 2.0, 0.05, 1.0), ("adelay", -10.0, 10.0, 0.1, 0.0), ("sdelay", -60.0, 60.0, 0.1, 0.0),
     ("hue", -180.0, 180.0, 1.0, 0.0), ("bri", 0.0, 2.0, 0.01, 1.0), ("con", 0.0, 2.0, 0.01, 1.0), ("sat", 0.0, 3.0, 0.01, 1.0), ("gam", 0.1, 10.0, 0.05, 1.0),
     ("subOutline", 0.0, 6.0, 1.0, 4.0), ("subSize", 60.0, 200.0, 5.0, 100.0), ("subOffset", 0.0, 200.0, 5.0, 0.0), ("subBg", 0.0, 100.0, 5.0, 0.0),
+    ("subSpeed", 0.9, 1.1, 0.001, 1.0), ("subStay", 0.5, 2.0, 0.05, 1.0), ("subPx", 12.0, 140.0, 1.0, 48.0),
 ];
 pub fn range(id: &str) -> (f64, f64, f64, f64) {
     if id.starts_with("eq") { return (-20.0, 20.0, 0.5, 0.0) }
@@ -22,7 +23,7 @@ pub fn snap(id: &str, at: f64) -> f64 { let (a, b, s, _) = range(id); let v = (a
 pub fn place(id: &str, v: f64) -> f32 { let (a, b, ..) = range(id); (((v - a) / (b - a)).clamp(0.0, 1.0)) as f32 }
 
 /// Réglages allumés d'origine.
-const ON: [&str; 8] = ["updates", "history", "remember", "rememberWindow", "keepAwake", "titleFile", "autoplay", "subsOn"];
+const ON: [&str; 9] = ["updates", "history", "remember", "rememberWindow", "keepAwake", "titleFile", "autoplay", "subsOn", "subBar"];
 pub fn dir() -> PathBuf { std::env::var_os("RLC_DATA").map(PathBuf::from).unwrap_or_else(|| crate::sys::data("RLC")) }
 pub struct Store(RefCell<Map<String, Value>>);
 impl Store {
@@ -37,6 +38,7 @@ impl Store {
     pub fn text(&self, id: &str) -> String { self.0.borrow().get(id).and_then(Value::as_str).unwrap_or_default().to_string() }
     pub fn on(&self, id: &str) -> bool { self.0.borrow().get(id).and_then(Value::as_bool).unwrap_or(ON.contains(&id)) }
     pub fn get(&self, id: &str) -> Option<f64> { self.0.borrow().get(id).and_then(Value::as_f64) }
+    pub fn raw(&self, id: &str) -> Option<Value> { self.0.borrow().get(id).cloned() }
     pub fn set(&self, id: &str, v: impl Into<Value>) { self.0.borrow_mut().insert(id.into(), v.into()); }
     pub fn clear(&self, ids: &[&str]) { for i in ids { self.0.borrow_mut().remove(*i); } }
     /// Signets d'un fichier, en millisecondes.

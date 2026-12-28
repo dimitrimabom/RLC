@@ -17,6 +17,7 @@ component Line inherits Rectangle {
             ka := TouchArea { mouse-cursor: pointer; clicked => { root.act("key", root.it.id, "", 0); } } }
         if root.it.value != "" && !root.it.on: Btn { x: parent.width - 36 * T.u; icon: @image-url("icons/close.svg"); label: T.fr ? "Retirer la touche" : "Remove the key"; clicked => { root.act("unkey", root.it.id, "", 0); } }
     }
+    if root.k == "field": Field { x: root.width - self.width; width: root.span; height: 36 * T.u; fill: T.sunk; kind: root.it.id == "osPass" ? InputType.password : InputType.text; edited(t) => { root.act("field", root.it.id, t, 0); } accepted => { root.act("button", "osJoin", "", 0); } }
     if root.k == "toggle": Switch { x: root.width - self.width; on: root.it.on; TouchArea { mouse-cursor: pointer; clicked => { root.act("toggle", root.it.id, "", 0); } } }
     if root.k == "choice": Rectangle {
         x: root.width - self.width; width: root.span; height: 36 * T.u; border-radius: 6 * T.u; background: T.sunk;

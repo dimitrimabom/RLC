@@ -212,14 +212,18 @@ impl Library {
 // --- lieux ---
 pub fn split(p: &str) -> (&str, &str) { p.split_once(':').unwrap_or((p, "")) }
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Item { pub kind: &'static str, pub name: String, pub place: String, pub sub: String, pub thumb: String, pub round: bool, pub progress: f32, pub seen: bool, pub bad: bool, pub inner: Vec<(String, bool, String)> }
+pub struct Item { pub kind: &'static str, pub name: String, pub place: String, pub sub: String, pub thumb: String, pub round: bool, pub progress: f32, pub seen: bool, pub bad: bool, pub inner: Vec<(String, bool, String)>, pub dur: i64, pub size: u64, pub added: i64 }
 pub const SORTS: [(&str, &str, &str); 12] = [("title", "Titre A-Z", "Title A-Z"), ("title-", "Titre Z-A", "Title Z-A"), ("newest", "Plus récents d'abord", "Newest first"), ("oldest", "Plus anciens d'abord", "Oldest first"),
     ("unwatched", "Non vus d'abord", "Unwatched first"), ("watched", "Vus d'abord", "Watched first"), ("artist", "Artiste A-Z", "Artist A-Z"), ("artist-", "Artiste Z-A", "Artist Z-A"), ("album", "Album A-Z", "Album A-Z"), ("album-", "Album Z-A", "Album Z-A"),
     ("track", "Numéro de piste croissant", "Track number ascending"), ("track-", "Numéro de piste décroissant", "Track number descending")];
 pub fn sorts(place: &str) -> &'static [(&'static str, &'static str, &'static str)] {
     match split(place).0 { "videos" | "dir" | "recent" | "pl" | "home" => &SORTS[..6], "songs" | "sdir" | "album" | "artist" | "genre" => &SORTS, _ => &SORTS[..2] }
 }
-fn sort_here<'a>(place: &str, sort: &'a str) -> &'a str { if sorts(place).iter().any(|s| s.0 == sort) { sort } else { "title" } }
+/// Tris des colonnes de l'affichage Détails.
+pub const COLUMNS: [&str; 8] = ["short", "long", "small", "big", "stale", "fresh", "type", "type-"];
+/// Les colonnes se trient là où il y a des fichiers.
+pub fn rich(place: &str) -> bool { sorts(place).len() > 2 }
+pub fn sort_here<'a>(place: &str, sort: &'a str) -> &'a str { if sorts(place).iter().any(|s| s.0 == sort) || rich(place) && COLUMNS.contains(&sort) { sort } else { "title" } }
 pub fn root(place: &str) -> &str { match split(place).0 { "home" => "home", "network" => "network", "videos" | "dir" => "videos", "playlists" | "pl" => "playlists", "recent" => "recent", _ => "music" } }
 
 /// Noms d'artiste qui contiennent un signe de séparation.
@@ -245,12 +249,16 @@ fn genres(s: &str) -> Vec<String> {
     }
     out
 }
+/// « MP4 » ; vide pour une adresse sans extension.
+pub fn ext(p: &str) -> String { let n = p.split(['?', '#']).next().unwrap_or(p); let n = n.rsplit(['/', '\\']).next().unwrap_or(n); n.rsplit_once('.').filter(|x| !x.0.is_empty() && x.1.len() < 6 && !x.1.contains(' ')).map_or(String::new(), |x| x.1.to_uppercase()) }
 type Rows<'a> = Vec<(&'a String, &'a Media)>;
 fn order(mut r: Rows, by: &str) -> Vec<(String, Media)> {
     r.sort_by_cached_key(|x| natural(&x.1.label()));
     match by {
         "title-" => r.reverse(), "newest" => r.sort_by_key(|x| -x.1.mtime), "oldest" => r.sort_by_key(|x| x.1.mtime),
         "unwatched" => r.sort_by_key(|x| x.1.watched()), "watched" => r.sort_by_key(|x| !x.1.watched()),
+        "short" => r.sort_by_key(|x| x.1.dur), "long" => r.sort_by_key(|x| -x.1.dur), "small" => r.sort_by_key(|x| x.1.size), "big" => r.sort_by_key(|x| std::cmp::Reverse(x.1.size)),
+        "stale" => r.sort_by_key(|x| x.1.added), "fresh" => r.sort_by_key(|x| -x.1.added), "type" => r.sort_by_cached_key(|x| ext(x.0)), "type-" => r.sort_by_cached_key(|x| std::cmp::Reverse(ext(x.0))),
         "artist" => r.sort_by_cached_key(|x| natural(&x.1.artist)), "artist-" => r.sort_by_cached_key(|x| std::cmp::Reverse(natural(&x.1.artist))),
         "album" => r.sort_by_cached_key(|x| natural(&x.1.album)), "album-" => r.sort_by_cached_key(|x| std::cmp::Reverse(natural(&x.1.album))),
         "track" => r.sort_by_key(|x| x.1.track), "track-" => r.sort_by_key(|x| std::cmp::Reverse(x.1.track)), _ => {}
@@ -264,7 +272,7 @@ impl View<'_> {
         let bad = m.read && !m.out && m.dur <= 0;
         let sub = if bad { self.l("Lecture impossible", "Can't be played") } else if m.audio && !m.artist.is_empty() { m.artist.clone() } else if m.dur > 0 { brief(m.dur) } else { String::new() };
         Item { kind: if m.audio { "audio" } else { "video" }, name: m.label(), place: p.into(), sub, thumb: m.thumb.clone(), bad,
-            progress: if m.audio { 0.0 } else if m.seen { 1.0 } else if m.dur > 0 { (m.pos as f32 / m.dur as f32).min(1.0) } else { 0.0 }, seen: !m.audio && m.watched(), ..Default::default() }
+            progress: if m.audio { 0.0 } else if m.seen { 1.0 } else if m.dur > 0 { (m.pos as f32 / m.dur as f32).min(1.0) } else { 0.0 }, seen: !m.audio && m.watched(), dur: m.dur, size: m.size, added: m.added, ..Default::default() }
     }
     fn files(&self, l: Vec<(String, Media)>) -> Vec<Item> { l.iter().map(|(p, m)| self.file(p, m)).collect() }
     fn all(&self) -> impl Iterator<Item = (&String, &Media)> { self.d.media.iter().filter(|(_, m)| !m.out) }
@@ -278,7 +286,7 @@ impl View<'_> {
         // d'abord les fichiers qui ont une vraie image
         let mut show: Vec<_> = l.iter().filter(|(_, m)| !m.thumb.is_empty()).chain(l.iter().filter(|(_, m)| m.thumb.is_empty())).take(3).map(|(p, m)| ((*p).clone(), m.audio, m.thumb.clone())).collect();
         show.reverse();
-        Item { kind: "folder", name: base(f), place: format!("{kind}:{f}"), sub: self.count(l.len(), audio), inner: show, ..Default::default() }
+        Item { kind: "folder", name: base(f), place: format!("{kind}:{f}"), sub: self.count(l.len(), audio), inner: show, added: l.iter().map(|x| x.1.added).max().unwrap_or(0), ..Default::default() }
     }
     fn list(&self, l: &List) -> Item { let n = l.items.len(); Item { kind: "playlist", name: shown(&l.name, self.fr), place: format!("pl:{}", l.id), sub: if n == 0 { self.l("Vide", "Empty") } else { format!("{n} {}", if n > 1 { self.l("éléments", "items") } else { self.l("élément", "item") }) }, ..Default::default() } }
     /// Album, artiste ou genre, avec l'image qui le représente.

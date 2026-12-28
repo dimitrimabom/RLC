@@ -14,23 +14,131 @@ icons!("add" "arrow_right_duo" "audio" "audio_duo" "bookmarks_duo" "chapters_duo
 /// Icône à la couleur du thème.
 pub fn icon(n: &str, accent: &str) -> Image { Image::load_from_svg_data(source(n).replace("#38BDF8", accent).as_bytes()).unwrap_or_default() }
 
+/// Comment une page se montre : icônes (0), liste (1), détails (2) ou mosaïque (3), et la taille des icônes (200 : la taille normale).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Look { pub mode: i32, pub size: f32 }
+const LOOKS: [(&str, i32, f32); 7] = [("xl", 0, 430.0), ("l", 0, 320.0), ("m", 0, 200.0), ("s", 0, 92.0), ("list", 1, 200.0), ("details", 2, 200.0), ("tiles", 3, 200.0)];
+/// Tailles auxquelles les images sont préparées : entre deux, la plus grande est réduite, et le zoom reste fluide.
+const STEPS: [f32; 6] = [92.0, 140.0, 200.0, 260.0, 320.0, 430.0];
+impl Look {
+    fn read(s: &str) -> Option<Look> { let (m, z) = s.split_once(':')?; Some(Look { mode: m.parse().ok().filter(|m| (0..4).contains(m))?, size: z.parse::<f32>().ok()?.clamp(92.0, 430.0) }) }
+    fn name(self) -> &'static str { if self.mode > 0 { LOOKS[self.mode as usize + 3].0 } else if self.size < 136.0 { "s" } else if self.size < 253.0 { "m" } else if self.size < 371.0 { "l" } else { "xl" } }
+    /// Un cran de zoom, ou une fraction ; `pull` garde ce qui ne suffit pas encore à changer d'affichage.
+    fn zoom(self, n: f32, pull: &mut f32) -> Look {
+        *pull += n;
+        let to = |mode, size| Look { mode, size };
+        let next = match (self.mode, *pull) {
+            (0, _) if n > 0.0 || self.size > 92.0 => to(0, (self.size * 1.12f32.powf(n)).clamp(92.0, 430.0)),
+            (0, p) if p <= -1.0 => to(1, 92.0), (1, p) if p >= 1.0 => to(0, 92.0), (2, p) if p >= 1.0 => to(1, 92.0), (3, p) if p >= 1.0 => to(0, 200.0), (3, p) if p <= -1.0 => to(1, 92.0),
+            _ => return self,
+        };
+        *pull = 0.0;
+        next
+    }
+}
+/// Largeur, hauteur et arrondi de l'image d'une vignette.
+fn frame(kind: &str, look: Look) -> (f32, f32, f32) {
+    let (video, z) = (kind == "video", look.size);
+    match look.mode {
+        1 | 2 => (32.0, 32.0, 3.0),
+        3 => if video { (130.0, 75.0, 8.0) } else { (84.0, 84.0, 8.0) },
+        _ => { let r = 12.0 * (z / 200.0).powf(0.7); if video { let w = if z <= 200.0 { 1.58 * z } else if z <= 320.0 { 316.0 + (z - 200.0) * 118.0 / 120.0 } else { 434.0 + (z - 320.0) * 228.0 / 110.0 }; (w, w * 0.5625, r) } else { (z, z, r) } }
+    }
+}
 pub struct Shelf {
     pub lib: Arc<Library>, place: RefCell<String>, back: RefCell<Vec<(String, f32)>>, next: RefCell<Vec<(String, f32)>>, filter: RefCell<String>,
     items: RefCell<Vec<(Item, [f32; 4])>>, tiles: Rc<VecModel<Tile>>, shown: Cell<(usize, usize)>, stamp: Cell<u64>, pics: Pics,
-    pub menu: Rc<VecModel<Entry>>, picked: RefCell<Vec<PathBuf>>, naming: Cell<u32>, pin_new: Cell<bool>, pub due: Cell<bool>, toast: Timer,
+    pub menu: Rc<VecModel<Entry>>, picked: RefCell<Vec<PathBuf>>, naming: Cell<u32>, pin_new: Cell<bool>, pub due: Cell<bool>, toast: Timer, pull: Cell<f32>, bubble: Timer,
 }
 impl Shelf {
     pub fn new(tell: impl Fn() + Send + Clone + 'static) -> Shelf {
         Shelf { lib: Library::load(), place: RefCell::new("home".into()), back: Default::default(), next: Default::default(), filter: Default::default(), items: Default::default(), tiles: Default::default(), shown: Default::default(), stamp: Default::default(), pics: Pics::new(tell),
-            menu: Default::default(), picked: Default::default(), naming: Cell::new(0), pin_new: Cell::new(false), due: Cell::new(true), toast: Timer::default() }
+            menu: Default::default(), picked: Default::default(), naming: Cell::new(0), pin_new: Cell::new(false), due: Cell::new(true), toast: Timer::default(), pull: Cell::new(0.0), bubble: Timer::default() }
     }
+}
+/// « 28/12/2026 » ou « 2026-12-28 », à l'heure de Londres ; vide si la date n'est pas connue.
+fn day(t: i64, fr: bool) -> String { if t <= 0 { return String::new() } let d = crate::crash::date(t as u64); if fr { format!("{}/{}/{}", &d[8..10], &d[5..7], &d[..4]) } else { d[..10].into() } }
+/// « 842 Mo », « 2,1 Go ».
+fn weight(n: u64, fr: bool) -> String {
+    let (m, u) = (n as f64 / 1e6, if fr { "o" } else { "B" });
+    let t = if n == 0 { return String::new() } else if m >= 1000.0 { format!("{:.1} G{u}", m / 1000.0) } else if m >= 10.0 { format!("{m:.0} M{u}") } else { format!("{:.1} M{u}", m.max(0.1)) };
+    if fr { t.replace('.', ",") } else { t }
 }
 fn entry(id: &str, text: &str, icon: Image) -> Entry { Entry { id: id.into(), text: text.into(), icon, ..Default::default() } }
 
 impl App {
     /// La bibliothèque se voit : en grand, ou à côté de la vidéo.
     fn seen(&self) -> bool { let ui = self.ui(); ui.get_lib_open() || ui.get_near() }
-    fn grid(&self) -> bool { !self.ui().get_near() && self.set.text("libView") != "list" }
+    fn grid(&self) -> bool { self.look_of().mode == 0 }
+    fn at_home(&self) -> bool { *self.shelf.place.borrow() == "home" }
+    fn look_of(&self) -> Look {
+        if self.ui().get_near() { return Look { mode: 1, size: 200.0 } }
+        // un seul réglage pour toutes les pages ; à défaut, le choix Grille ou Liste d'une ancienne version
+        Look::read(&self.set.text("look")).unwrap_or(Look { mode: (self.set.text("libView") == "list") as i32, size: 200.0 })
+    }
+    /// L'interface suit : bouton, colonnes, curseur.
+    fn tell_look(&self) {
+        let (ui, l) = (self.ui(), self.look_of());
+        ui.set_lib_look(l.mode);
+        ui.set_lib_look_name(l.name().into());
+        ui.set_lib_size(if l.mode == 0 { (l.size / 92.0).ln() / (430.0f32 / 92.0).ln() } else { 0.0 });
+        ui.set_lib_size_text(if l.mode == 0 { format!("{} %", (l.size / 2.0).round()) } else { self.l("Liste", "List").to_string() }.into());
+        ui.set_lib_rich(ui.get_can_sort() && library::rich(&self.shelf.place.borrow()));
+        let s = self.set.text("libSort");
+        ui.set_lib_sort(library::sort_here(&self.shelf.place.borrow(), if s.is_empty() { "title" } else { &s }).into());
+    }
+    fn set_look(self: &Rc<Self>, l: Look) {
+        let was = self.look_of();
+        if l == was { return }
+        self.set.set("look", format!("{}:{:.1}", l.mode, l.size));
+        self.keep();
+        self.tell_look();
+        let (ui, s) = (self.ui(), &self.shelf);
+        // ce qui était en haut de l'écran y reste
+        let top = ui.get_lib_y();
+        let first = s.items.borrow().iter().position(|(_, r)| r[2] > 0.0 && r[1] + r[3] > top).map(|n| (n, s.items.borrow()[n].1[1] - top));
+        // l'accueil ne montre pas les mêmes éléments en icônes et en lignes
+        if self.at_home() && (was.mode == 0) != (l.mode == 0) { self.show_shelf() } else { ui.set_grid(self.grid()); self.flow() }
+        let y = first.filter(|_| top > 1.0).and_then(|(n, d)| s.items.borrow().get(n).map(|i| i.1[1] - d.max(-20.0))).unwrap_or(0.0);
+        ui.invoke_lib_to(y.min(ui.get_tall() + 20.0 - ui.get_lib_h()).max(0.0));
+        self.fill(true)
+    }
+    /// Un des sept affichages du menu.
+    pub fn look_at(self: &Rc<Self>, name: &str) {
+        if !self.ui().get_lib_open() || self.ui().get_near() { return }
+        if let Some(l) = LOOKS.iter().find(|l| l.0 == name) { self.shelf.pull.set(0.0); self.set_look(Look { mode: l.1, size: l.2 }) }
+    }
+    /// Zoom au pavé tactile, à la molette ou au clavier : 1 pour un cran.
+    pub fn lib_zoom(self: &Rc<Self>, n: f32) {
+        if !self.ui().get_lib_open() || self.ui().get_near() { return }
+        let mut pull = self.shelf.pull.get();
+        let l = self.look_of().zoom(n, &mut pull);
+        self.shelf.pull.set(pull);
+        self.set_look(l);
+        self.bubble()
+    }
+    /// Curseur : de 0 (très petit) à 1 (très grand).
+    fn lib_size(self: &Rc<Self>, v: f32) { self.set_look(Look { mode: 0, size: 92.0 * (430.0f32 / 92.0).powf(v.clamp(0.0, 1.0)) }); if self.ui().get_zoom_shown() { self.bubble() } }
+    fn bubble(&self) { let ui = self.ui(); if ui.get_menu_open() { return } ui.set_zoom_shown(true); let w = self.ui.clone(); self.shelf.bubble.start(TimerMode::SingleShot, Duration::from_millis(1300), move || w.unwrap().set_zoom_shown(false)) }
+    /// Ce que les affichages Détails et Mosaïque écrivent : durée, type, taille, date.
+    fn facts(&self, i: &Item) -> [String; 4] {
+        if i.kind == "head" { return Default::default() }
+        let fr = self.fr.get();
+        if !matches!(i.kind, "video" | "audio") {
+            let t = match split(&i.place).0 { "dir" | "sdir" => self.l("Dossier", "Folder"), "pl" => "Playlist", "album" => "Album", "artist" => self.l("Artiste", "Artist"), "genre" => "Genre", _ => "" };
+            return [i.sub.clone(), t.into(), String::new(), day(i.added, fr)]
+        }
+        let t = if crate::net::url(&i.place) { self.l("Flux", "Stream").to_string() } else { library::ext(&i.place) };
+        [if i.bad { i.sub.clone() } else if i.dur > 0 { crate::clock(i.dur) } else { String::new() }, t, weight(i.size, fr), day(i.added, fr)]
+    }
+    /// Les deux lignes sous le nom, en mosaïque.
+    fn lines(&self, i: &Item, f: &[String; 4]) -> [String; 2] {
+        if i.bad { return [f[1].clone(), i.sub.clone()] }
+        if !matches!(i.kind, "video" | "audio") { return if f[1].is_empty() { [i.sub.clone(), String::new()] } else { [f[1].clone(), i.sub.clone()] } }
+        let both = |a: &str, b: &str| [a, b].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
+        if i.kind == "audio" && i.sub != library::brief(i.dur) && !i.sub.is_empty() { return [i.sub.clone(), both(&f[1], &f[0])] }
+        [both(&format!("{} {}", if i.kind == "audio" { self.l("Musique", "Music") } else { self.l("Vidéo", "Video") }, f[1]), &f[0]), f[2].clone()]
+    }
     fn view<R>(&self, f: impl FnOnce(View) -> R) -> R { let d = self.shelf.lib.read(); let s = self.set.text("libSort"); f(View { d: &d, fr: self.fr.get(), sort: if s.is_empty() { "title" } else { &s } }) }
     fn ico(&self, n: &str) -> Image { icon(n, &self.accent()) }
     fn one(&self, id: &str, fr: &'static str, en: &'static str, ic: &str) -> Entry { Entry { tint: !ic.ends_with("_duo") && ic != "sidebar_active", ..entry(id, self.l(fr, en), if ic.is_empty() { Image::default() } else { self.ico(ic) }) } }
@@ -107,6 +215,7 @@ impl App {
         ui.set_can_next(!s.next.borrow().is_empty());
         ui.set_can_sort(place != "home" && place != "music");
         ui.set_grid(self.grid());
+        self.tell_look();
         ui.set_state(if s.lib.scanning.load(SeqCst) { let left = s.lib.read().media.values().filter(|m| !m.read && !m.out).count(); format!("{} {left}", self.l("Analyse… reste", "Scanning… left:")) } else { String::new() }.into());
         *s.items.borrow_mut() = items.into_iter().map(|i| (i, [0.0; 4])).collect();
         self.show_side(&place);
@@ -125,13 +234,30 @@ impl App {
     /// Range les vignettes en lignes selon la largeur.
     pub fn flow(self: &Rc<Self>) {
         let ui = self.ui();
-        let (wide, grid, s) = (ui.get_lib_w().max(if ui.get_near() { 200.0 } else { 330.0 }), self.grid(), &self.shelf);
+        let (wide, look, near, s) = (ui.get_lib_w().max(if ui.get_near() { 200.0 } else { 330.0 }), self.look_of(), ui.get_near(), &self.shelf);
+        let grid = look.mode == 0;
         let one_line = *s.place.borrow() == "home" && s.filter.borrow().is_empty() && grid;
-        let (mut x, mut y, mut line, mut class, mut full) = (0.0f32, if grid { 21.0 } else { 14.0 }, 0.0f32, 9, false);
+        let (mut x, mut y, mut line, mut class, mut full) = (0.0f32, match look.mode { 0 => 21.0, 1 => 14.0, 2 => 8.0, _ => 17.0 }, 0.0f32, 9, false);
+        let small = look.size < 130.0;
+        // colonnes égales qui remplissent la largeur
+        let even = |least: f32, gap: f32| { let n = ((wide + gap) / (least + gap)).floor().max(1.0); (wide - gap * (n - 1.0)) / n };
         let mut l = s.items.borrow_mut();
         for (i, at) in l.iter_mut() {
             let c = match i.kind { "head" => 2, "folder" | "playlist" | "group" => 0, _ => 1 };
-            let (w, h, step) = if c == 2 { (wide, 44.0, 0.0) } else if !grid { (if ui.get_near() { wide } else { 416.0f32.min(wide) }, 42.0, if ui.get_near() { 0.0 } else { 4.0 }) } else if i.kind == "video" { (316.0, 260.0, 0.0) } else { (200.0, 281.0, 0.0) };
+            // largeur, hauteur, espace dessous, espace à droite
+            let (w, h, step, gap) = if c == 2 { (wide, 44.0, 0.0, 0.0) } else { match look.mode {
+                0 => {
+                    let (w, h, _) = frame(i.kind, look);
+                    let gap = if small { 14.0f32 } else { 20.0 };
+                    let n = ((wide + gap + 0.5) / (w + gap)).floor();
+                    let gap = if one_line || n < 2.0 { gap } else { gap + ((wide - n * w) / (n - 1.0) - gap).clamp(0.0, 14.0) };
+                    (w.min(wide), h + if small { 38.0 } else if i.kind == "video" { 82.25 } else { 81.0 }, 0.0, gap)
+                }
+                1 if near => (wide, 42.0, 0.0, 0.0),
+                1 => (even(380.0, 24.0), 42.0, 4.0, 24.0),
+                2 => (wide, 44.0, 0.0, 0.0),
+                _ => (even(380.0, 24.0), 100.0, 8.0, 24.0),
+            } };
             if c != class && class != 9 || x > 0.0 && x + w > wide + 0.5 {
                 if one_line && c == class { full = true }
                 if !full || c != class { y += line; x = 0.0; line = 0.0; full = false }
@@ -139,13 +265,14 @@ impl App {
             class = c;
             if full { *at = [-1.0; 4]; continue }
             *at = [x, y, w, h];
-            x += w + 20.0;
+            x += w + gap.max(0.01);
             line = line.max(h + step);
         }
         drop(l);
         ui.set_tall(y + line);
         self.fill(true)
     }
+    fn pic_of(&self, i: &Item, l: Look, px: &dyn Fn(f32) -> u32) -> Pic { let (w, h, r) = frame(i.kind, l); Pic { thumb: i.thumb.clone(), name: i.name.clone(), audio: i.kind != "video", kind: if i.bad { 1 } else if i.kind == "playlist" { 2 } else { 0 }, w: px(w), h: px(h), r: px(if i.round { w / 2.0 } else { r }) } }
     /// Ne garde à l'écran que les vignettes visibles.
     pub fn fill(&self, force: bool) {
         let (s, ui) = (&self.shelf, self.ui());
@@ -158,15 +285,23 @@ impl App {
         let same = range == s.shown.replace(range);
         let k = ui.global::<crate::T>().get_u() * ui.window().scale_factor();
         let px = |n: f32| ((n * k).round() as u32).max(1);
-        let grid = self.grid();
+        let (look, near) = (self.look_of(), ui.get_near());
+        let grid = look.mode == 0;
+        let bucket = |b: f32| Look { size: b, ..look };
+        let near_step = STEPS.iter().copied().find(|b| *b >= look.size - 0.5).unwrap_or(430.0);
+        // l'image à la bonne taille ; en attendant, celle d'une autre taille déjà prête
+        let best = |make: &dyn Fn(Look) -> Pic| { let i = s.pics.get(make(bucket(near_step)), false); if !grid || i.size().width > 0 { return i } STEPS.iter().rev().filter(|b| **b != near_step).find_map(|b| s.pics.peek(&make(bucket(*b)))).unwrap_or(i) };
         let now = self.file.borrow().as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         let new: Vec<Tile> = l[range.0..range.1].iter().enumerate().filter(|(_, (_, r))| r[2] > 0.0).map(|(n, (i, r))| {
-            let pack = i.kind == "folder";
-            let (w, h) = if !grid { (32.0, 32.0) } else if i.kind == "video" { (316.0, 177.75) } else { (200.0, 200.0) };
-            let pic = |thumb: &str, name: &str, audio, kind, w, h, r| s.pics.get(Pic { thumb: thumb.into(), name: name.into(), audio, kind, w: px(w), h: px(h), r: px(r) }, false);
-            let inner = |k: usize| if !grid { Image::default() } else { let n = i.inner.len(); if n <= k { return Image::default() } let (p, a, t) = &i.inner[n - 1 - k]; let h = if k == 0 { 66.0 } else { 60.0 }; pic(t, &base(p), *a, 0, if *a { h } else if k == 0 { 90.0 } else { 84.0 }, h, 7.0) };
-            Tile { id: (range.0 + n) as i32, kind: if i.kind != "head" && !grid { "line" } else { i.kind }.into(), name: i.name.as_str().into(), sub: i.sub.as_str().into(), x: r[0], y: r[1], w: r[2], h: r[3],
-                pic: if i.kind == "head" || pack && grid { Image::default() } else if pack { self.ico("folder_duo") } else { pic(&i.thumb, &i.name, i.kind != "video", if i.bad { 1 } else if i.kind == "playlist" { 2 } else { 0 }, w, h, if i.round { w / 2.0 } else if grid { 12.0 } else { 3.0 }) }, round: i.round,
+            let pack = i.kind == "folder" && !near;
+            let (pw, ph, rad) = frame(i.kind, look);
+            let inner = |k: usize| { let n = i.inner.len(); if !pack || n <= k { return Image::default() } let (p, a, t) = &i.inner[n - 1 - k]; let h = if k == 0 { 66.0 } else { 60.0 }; let w = if *a { h } else if k == 0 { 90.0 } else { 84.0 };
+                best(&|l| { let z = frame("folder", l).0 / 200.0; Pic { thumb: t.clone(), name: base(p), audio: *a, kind: 0, w: px(w * z), h: px(h * z), r: px(7.0 * z) } }) };
+            let f = if look.mode > 1 { self.facts(i) } else { Default::default() };
+            let two = if look.mode == 3 { self.lines(i, &f) } else { Default::default() };
+            Tile { id: (range.0 + n) as i32, kind: i.kind.into(), name: i.name.as_str().into(), sub: i.sub.as_str().into(), x: r[0], y: r[1], w: r[2], h: r[3], mode: look.mode, pw: pw.min(r[2]), ph, rad, small: look.size < 130.0,
+                x1: f[0].as_str().into(), x2: f[1].as_str().into(), x3: f[2].as_str().into(), x4: f[3].as_str().into(), l1: two[0].as_str().into(), l2: two[1].as_str().into(),
+                pic: if i.kind == "head" || pack { Image::default() } else if i.kind == "folder" { self.ico("folder_duo") } else { best(&|l| self.pic_of(i, l, &px)) }, round: i.round,
                 c: inner(0), b: inner(1), a: inner(2), n: i.inner.len() as i32, music: i.inner.first().is_some_and(|x| x.1), ground: Color::from_argb_encoded(0xff000000 | if i.inner.is_empty() { 0x161a20 } else { crate::art::ground(&i.name) }), progress: i.progress, seen: i.seen, now: !now.is_empty() && i.place == now, pack }
         }).collect();
         if same && s.tiles.row_count() == new.len() { for (i, t) in new.into_iter().enumerate() { if s.tiles.row_data(i).as_ref() != Some(&t) { s.tiles.set_row_data(i, t) } } } else { s.tiles.set_vec(new) }
@@ -174,13 +309,13 @@ impl App {
         let far = 2.0 * ui.get_lib_h();
         for (n, (i, r)) in l.iter().enumerate() {
             if (range.0..range.1).contains(&n) || r[2] <= 0.0 || r[1] + r[3] < top - far || r[1] > bottom + far || !matches!(i.kind, "video" | "audio" | "group") { continue }
-            let (w, h, c) = if !grid { (32.0, 32.0, 3.0) } else if i.kind == "video" { (316.0, 177.75, 12.0) } else { (200.0, 200.0, 12.0) };
-            s.pics.get(Pic { thumb: i.thumb.clone(), name: i.name.clone(), audio: i.kind != "video", kind: if i.bad { 1 } else { 0 }, w: px(w), h: px(h), r: px(if i.round { w / 2.0 } else { c }) }, true);
+            s.pics.get(self.pic_of(i, bucket(near_step), &px), true);
         }
     }
     /// La vidéo continue dans la petite carte, sauf si un menu ou une boîte passe devant.
     pub fn card(&self) {
         let ui = self.ui();
+        stage::pinch(ui.get_lib_open() && !ui.get_menu_open() && !ui.get_name_open() && !ui.get_prefs_open() && !self.boxed());
         let over = ui.get_menu_open() || ui.get_name_open() || ui.get_prefs_open() || self.boxed();
         stage::card(if !ui.get_lib_open() { None } else if over || !ui.get_video_shown() { Some([0; 4]) } else { let k = ui.window().scale_factor(); Some([ui.get_card_x(), ui.get_card_y(), ui.get_card_w(), ui.get_card_h()].map(|v| (v * k).round() as i32)) });
     }
@@ -200,6 +335,7 @@ impl App {
         if self.seen() && beat % 7 == 0 && s.stamp.get() != s.lib.stamp.load(SeqCst) { self.show_shelf() }
         if beat % 100 == 0 { s.lib.save() }
         self.news_tick(beat);
+        self.online_tick();
         if stage::hit() { self.library(false) }
         self.card()
     }
@@ -299,8 +435,12 @@ impl App {
                 l.push(Entry { key: self.key_text("quit").into(), ..self.one("quit", "Quitter", "Quit", "quit_duo") });
                 l
             }
-            "sort" => { let now = self.set.text("libSort"); let all = library::sorts(&place); let now = if all.iter().any(|s| s.0 == now) { now } else { "title".into() }; all.iter().map(|(id, fr, en)| Entry { checked: now == *id, ..self.one(&format!("sort:{id}"), if *id == "title" && split(&place).0 == "pl" { "Ordre de la playlist" } else if *id == "title" && place == "recent" { "Derniers lus d'abord" } else { fr }, if *id == "title" && split(&place).0 == "pl" { "Playlist order" } else if *id == "title" && place == "recent" { "Last played first" } else { en }, "") }).collect() }
-            "view" => vec![Entry { checked: self.grid(), ..self.one("grid", "Grille", "Grid view", "grid") }, Entry { checked: !self.grid(), ..self.one("list", "Liste", "List view", "list") }],
+            "sort" => { let now = self.set.text("libSort"); let all = library::sorts(&place); let now = if all.iter().any(|s| s.0 == now) || library::rich(&place) && library::COLUMNS.contains(&now.as_str()) { now } else { "title".into() }; all.iter().map(|(id, fr, en)| Entry { checked: now == *id, ..self.one(&format!("sort:{id}"), if *id == "title" && split(&place).0 == "pl" { "Ordre de la playlist" } else if *id == "title" && place == "recent" { "Derniers lus d'abord" } else { fr }, if *id == "title" && split(&place).0 == "pl" { "Playlist order" } else if *id == "title" && place == "recent" { "Last played first" } else { en }, "") }).collect() }
+            "view" => {
+                ui.set_look_keys(LOOKS.iter().map(|l| slint::SharedString::from(self.key_text(&format!("look:{}", l.0)))).collect::<Vec<_>>().as_slice().into());
+                self.pop(vec![self.one("no", "Affichage", "View", "")], x, y, 300.0, 40.0);
+                return ui.set_menu_view(true)
+            }
             // comme dans Pylon : ce qu'on ajoute ici va dans la bibliothèque et dans cette colonne
             "add" => vec![self.one("pinFile", "Ajouter un fichier", "Add file", "add"), self.one("pinFolder", "Ajouter un dossier", "Add folder", "new_folder_duo"), Entry { more: true, ..self.one("pinLists", "Ajouter une playlist", "Add playlist", "playlist_duo") }],
             "tile" => { let Some(i) = self.tile(id) else { return }; if i.kind == "head" { return } let p = if matches!(i.kind, "video" | "audio") { format!("file:{}", i.place) } else { i.place }; self.about.replace(p.clone()); self.place_menu(&p, &place) }
@@ -313,6 +453,7 @@ impl App {
         if l.is_empty() { return }
         let ui = self.ui();
         self.list(l);
+        ui.set_menu_view(false);
         ui.set_menu_x(x); ui.set_menu_y(y); ui.set_menu_w(wide); ui.set_menu_step(step);
         ui.set_menu_open(true);
         self.card()
@@ -394,7 +535,9 @@ impl App {
         }
         self.close_menu();
         if self.convert_picked(id) { return }
+        if let Some(s) = id.strip_prefix("oslang:") { return self.online_pick(s) }
         if let Some(s) = id.strip_prefix("set:") { return self.pref_pick(s) }
+        if let Some(s) = id.strip_prefix("look:") { return self.look_at(s) }
         if let Some(s) = id.strip_prefix("sort:") { self.set.set("libSort", s); self.keep(); return self.show_shelf() }
         if let Some(n) = id.strip_prefix("to:") { return self.to_list(n.parse().unwrap_or(0), paths()) }
         if let Some(n) = id.strip_prefix("pinList:") { return self.pinned(lib.edit(|d| d.pin(vec![format!("pl:{n}")]))) }
@@ -413,7 +556,6 @@ impl App {
             "prefs" => self.prefs("general"),
             "keys" => self.prefs("controls"),
             "quit" => self.quit(),
-            "grid" | "list" => { self.set.set("libView", id); self.keep(); self.show_shelf(); self.ui().invoke_lib_to(0.0) }
             "addFile" => { let l = ask(&self.ui(), Ask::Many); if !l.is_empty() { lib.add(&l); lib.scan(self.vlc()); self.show_shelf() } }
             "addFolder" => { if let Some(f) = self.add_folder() { if !self.ui().get_lib_open() { self.library(true) } self.goto(&format!("dir:{}", f.display())) } }
             "pinFile" => { let l = ask(&self.ui(), Ask::Many); if !l.is_empty() { let n = lib.pin_files(&l); lib.scan(self.vlc()); self.pinned(n) } }
@@ -495,6 +637,8 @@ impl App {
             on_lib_player() |a: &Rc<App>| a.library(false);
             on_lib_queue() |a: &Rc<App>| { a.library(false); a.show_tab("queue") };
             on_painted() |a: &Rc<App>| if a.shelf.pics.collect() { a.fill(true) };
+            on_lib_zoom(n) |a: &Rc<App>| a.lib_zoom(n);
+            on_lib_size_to(v) |a: &Rc<App>| a.lib_size(v);
             on_menu_pick(i) |a: &Rc<App>| a.pick_menu(&i);
             on_menu_away() |a: &Rc<App>| a.close_menu();
             on_name_save(t) |a: &Rc<App>| a.name_save(&t);
@@ -504,5 +648,21 @@ impl App {
         // la largeur se range tout de suite ; un simple défilement ne fait que remplir
         let (a, wide) = (self.clone(), Cell::new(0.0f32));
         ui.on_lib_flow(move || { let w = a.ui().get_lib_w(); if wide.replace(w) != w { a.flow() } else { a.fill(false) } });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn looks_follow_the_fingers() {
+        let (mut l, mut p) = (Look { mode: 0, size: 200.0 }, 0.0);
+        for _ in 0..40 { l = l.zoom(-0.5, &mut p) }
+        assert_eq!(l, Look { mode: 1, size: 92.0 });       // tout petit, puis la liste
+        for _ in 0..60 { l = l.zoom(0.5, &mut p) }
+        assert_eq!(l, Look { mode: 0, size: 430.0 });
+        assert_eq!((l.name(), Look::read("2:200").unwrap().name(), Look::read("9:1")), ("xl", "details", None));
+        for n in LOOKS { assert_eq!(Look { mode: n.1, size: n.2 }.name(), n.0) }
+        assert_eq!(frame("video", Look { mode: 0, size: 200.0 }), (316.0, 177.75, 12.0));
+        assert_eq!((day(1798243200, true).as_str(), weight(2_100_000_000, true).as_str(), weight(842_000_000, false).as_str()), ("26/12/2026", "2,1 Go", "842 MB"));
     }
 }

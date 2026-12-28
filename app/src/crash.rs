@@ -5,7 +5,7 @@ fn fresh() -> PathBuf { crate::store::dir().join("crash.txt") }
 pub fn report() -> PathBuf { crate::store::dir().join("crash-report.txt") }
 
 /// Jour et heure universels, sans bibliothèque de dates.
-fn date(secs: u64) -> String {
+pub fn date(secs: u64) -> String {
     let (d, s) = ((secs / 86400) as i64 + 719468, secs % 86400);
     let (era, doe) = (d / 146097, d % 146097);
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;

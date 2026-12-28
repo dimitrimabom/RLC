@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "rlc"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "arboard",
  "glow",
@@ -3611,6 +3611,7 @@ dependencies = [
  "slint-build",
  "ureq",
  "windows",
+ "x11rb",
  "zbus",
 ]
 

@@ -6,6 +6,11 @@ use std::rc::Rc;
 pub const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0];
 const BANDS: [&str; 11] = ["Preamp", "60 Hz", "170 Hz", "310 Hz", "600 Hz", "1 kHz", "3 kHz", "6 kHz", "12 kHz", "14 kHz", "16 kHz"];
 pub const RATIOS: [&str; 5] = ["", "16:9", "4:3", "1:1", "21:9"];
+/// Police des sous-titres : nom de la famille, nom affiché. La première est celle d'origine.
+#[cfg(windows)]
+pub const FONTS: [(&str, &str); 7] = [("", "Arial"), ("Verdana", "Verdana"), ("Trebuchet MS", "Trebuchet MS"), ("Segoe UI", "Segoe UI"), ("Georgia", "Georgia"), ("Times New Roman", "Times New Roman"), ("Courier New", "Courier New")];
+#[cfg(not(windows))]
+pub const FONTS: [(&str, &str); 6] = [("", "Sans"), ("DejaVu Sans", "DejaVu Sans"), ("Liberation Sans", "Liberation Sans"), ("Noto Sans", "Noto Sans"), ("DejaVu Serif", "DejaVu Serif"), ("DejaVu Sans Mono", "DejaVu Sans Mono")];
 pub const CROPS: [&str; 5] = ["", "16:9", "4:3", "1:1", "235:100"];
 
 fn row(kind: &str, id: &str, text: &str) -> Row { Row { kind: kind.into(), id: id.into(), text: text.into(), ..Default::default() } }
@@ -17,14 +22,16 @@ pub fn sub_options(s: &store::Store) -> Vec<String> {
             format!("--freetype-color={}", s.text("subColor").parse().unwrap_or(0xFFFFFF)), format!("--freetype-rel-fontsize={}", (1600.0 / s.num("subSize")).round()),
             format!("--freetype-outline-thickness={}", s.num("subOutline")), format!("--freetype-background-opacity={}", (s.num("subBg") * 2.55).round()), "--freetype-background-color=0".into(), format!("--sub-margin={}", s.num("subOffset")),
         ];
+        if s.on("subExact") { o.push(format!("--freetype-fontsize={}", s.num("subPx"))) }
+        let f = s.text("subFont"); if !f.is_empty() { o.push(format!("--freetype-font={f}")) }
         if s.on("subBold") { o.push("--freetype-bold".into()) }
         o
     }
 impl App {
     pub fn l(&self, fr: &'static str, en: &'static str) -> &'static str { if self.fr.get() { fr } else { en } }
     fn slider(&self, id: &str, text: &str, value: String) -> Row {
-        Row { value: value.into(), at: store::place(id, self.set.num(id)), from: match id { "adelay" | "sdelay" => store::place(id, 0.0), _ => 0.0 },
-            labels: match id { "adelay" | "sdelay" => 1, "speed" => 2, _ => 0 }, ..row("slider", id, text) }
+        Row { value: value.into(), at: store::place(id, self.set.num(id)), from: match id { "adelay" | "sdelay" | "subSpeed" | "subStay" => store::place(id, 0.0), _ => 0.0 },
+            labels: match id { "adelay" => 1, "sdelay" => 3, "speed" => 2, "subSize" | "subPx" => 4, _ => 0 }, ..row("slider", id, text) }
     }
     /// Liste repliée ; ouverte, ses choix suivent.
     fn choice(&self, out: &mut Vec<Row>, id: &str, text: &str, now: &str, all: &[(String, String)]) {
@@ -41,14 +48,15 @@ impl App {
         match tab {
             "video" | "audio" | "subs" => {
                 let k = match tab { "video" => Kind::Video, "audio" => Kind::Audio, _ => Kind::Subs };
-                let added = self.added.borrow();
+                let subs = if k == Kind::Subs { self.sub_tracks() } else { vec![] };
+                let all: Vec<_> = if k == Kind::Subs { subs.iter().map(|t| (t.0, t.1.clone(), t.2)).collect() } else { vlc.tracks(k) };
+                let outer = |id: i32| subs.iter().any(|t| t.0 == id && t.3);
                 let line = |(id, name, on): &(i32, String, bool)| {
-                    let own = added.iter().find(|a| k == Kind::Subs && a.0 == *id);
-                    Row { value: id.to_string().into(), on: *on, ..row("line", "track", &match own { Some(a) => a.1.clone(), None if *id < 0 => self.l("Aucune", "None").into(), None => name.replace("Track ", self.l("Piste ", "Track ")) }) }
+                    Row { value: id.to_string().into(), on: *on, ..row("line", "track", &match *id { i if outer(i) => name.clone(), ..0 => self.l("Aucune", "None").into(), _ => name.replace("Track ", self.l("Piste ", "Track ")) }) }
                 };
-                let all = vlc.tracks(k);
                 o.push(row("title", "", self.l("Pistes intégrées", "Embedded tracks")));
-                o.extend(all.iter().filter(|t| k != Kind::Subs || !added.iter().any(|a| a.0 == t.0)).map(line));
+                o.extend(all.iter().filter(|t| !outer(t.0)).map(line));
+                if k == Kind::Subs && all.is_empty() { o.push(line(&(-1, String::new(), true))) }
                 if tab == "audio" {
                     let now = set.text("device");
                     o.push(row("rule", "", ""));
@@ -57,7 +65,12 @@ impl App {
                 }
                 if tab == "subs" {
                     o.push(row("title", "addsubs", self.l("Pistes externes", "External tracks")));
-                    o.extend(all.iter().filter(|t| added.iter().any(|a| a.0 == t.0)).map(line));
+                    o.extend(all.iter().filter(|t| outer(t.0)).map(line));
+                    if self.online_ready() && self.file.borrow().is_some() {
+                        let bare = !all.iter().any(|t| t.0 >= 0);      // aucune piste : la recherche est mise en avant
+                        o.push(Row { on: bare, ..row("button", "online", self.l("Chercher en ligne", "Search online")) });
+                        if bare { o.push(Row { labels: 1, ..row("note", "", self.l("Cherche des sous-titres pour cette vidéo sur OpenSubtitles.", "Looks for subtitles for this video on OpenSubtitles.")) }) }
+                    }
                 }
             }
             "playback" => {
@@ -97,14 +110,28 @@ impl App {
                 for (i, n) in BANDS.iter().enumerate() { let id = format!("eq{i}"); o.push(self.slider(&id, if i == 0 { self.l("Préampli", n) } else { n }, format!("{:+.1} dB", set.num(&id)))) }
             }
             "sset" => {
+                let comma = |t: String| if self.fr.get() { t.replace('.', ",") } else { t };
+                o.push(row("head", "", self.l("Par défaut", "Default")));
+                let mut all = s(&[("", self.l("Automatique", "Automatic")), ("off", self.l("Aucune", "None"))]);
+                all.extend(self.sub_tracks().iter().filter(|t| t.0 >= 0).enumerate().map(|(i, t)| ((i + 1).to_string(), if t.3 { t.1.clone() } else { t.1.replace("Track ", self.l("Piste ", "Track ")) })));
+                let pick = set.text("subPick");
+                self.choice(&mut o, "subPick", self.l("Piste", "Track"), if all.iter().any(|x| x.0 == pick) { &pick } else { "" }, &all);
+                self.choice(&mut o, "subLang", self.l("Langue", "Language"), &set.text("subLang"), &self.choices("subLang"));
+                o.push(row("rule", "", ""));
                 o.push(row("head", "", self.l("Synchronisation", "Synchronization")));
-                o.push(self.slider("sdelay", self.l("Décalage des sous-titres", "Subtitle delay"), sec("sdelay")));
+                o.push(self.slider("sdelay", self.l("Décalage", "Delay"), self.seconds(set.num("sdelay"))));
+                if self.own_subs() {      // VLC ne sait pas les changer pour les siens
+                    o.push(self.slider("subSpeed", self.l("Vitesse", "Speed"), comma(format!("{:.3}", set.num("subSpeed")))));
+                    o.push(self.slider("subStay", self.l("Durée à l'écran", "Time on screen"), comma(format!("{:.2} x", set.num("subStay")))));
+                }
                 o.push(row("rule", "", ""));
                 o.push(row("head", "", self.l("Apparence", "Appearance")));
-                self.choice(&mut o, "subColor", self.l("Couleur du texte", "Text color"), &set.text("subColor"), &s(&[("", self.l("Blanc", "White")), ("16776960", self.l("Jaune", "Yellow")), ("65280", self.l("Vert", "Green")), ("65535", "Cyan"), ("12105912", self.l("Gris", "Gray"))]));
-                o.push(self.slider("subSize", self.l("Taille de police", "Font size"), format!("{} %", set.num("subSize"))));
+                self.choice(&mut o, "subFont", self.l("Police", "Font"), &set.text("subFont"), &self.choices("subFont"));
+                self.choice(&mut o, "subColor", self.l("Couleur du texte", "Text color"), &set.text("subColor"), &self.choices("subColor"));
+                let exact = set.on("subExact");
+                o.push(Row { on: exact, ..if exact { self.slider("subPx", self.l("Taille de police", "Font size"), format!("{} px", set.num("subPx"))) } else { self.slider("subSize", self.l("Taille de police", "Font size"), format!("{} %", set.num("subSize"))) } });
                 o.push(self.slider("subOutline", self.l("Épaisseur du contour", "Outline thickness"), format!("{} px", set.num("subOutline"))));
-                o.push(self.slider("subOffset", self.l("Décalage vertical", "Vertical offset"), format!("{} px", set.num("subOffset"))));
+                o.push(self.slider("subOffset", self.l("Position verticale", "Vertical position"), format!("{} px", set.num("subOffset"))));
                 o.push(self.slider("subBg", self.l("Opacité du fond", "Background opacity"), format!("{} %", set.num("subBg"))));
                 o.push(Row { on: set.on("subBold"), ..row("toggle", "subBold", self.l("Gras", "Bold")) });
             }
@@ -152,10 +179,12 @@ impl App {
         let ui = self.ui();
         ui.set_group(match tab { "video" | "audio" | "subs" => "tracks", "queue" | "bookmarks" | "chapters" => "lists", _ => "settings" }.into());
         ui.set_tab(tab.into());
+        ui.set_online(false);
         ui.set_panel_open(true);
         ui.invoke_to_top();
         self.unfolded.borrow_mut().clear();
         self.refresh();
+        if tab == "sset" { self.show_presets() }
         if tab == "queue" { self.measure() }
     }
     /// Durées des fichiers de la liste, lues hors du fil de l'interface.
@@ -170,14 +199,19 @@ impl App {
     pub fn act(self: &Rc<Self>, kind: &str, id: &str, value: &str, at: f32) {
         let k = match self.ui().get_tab().as_str() { "video" => Kind::Video, "audio" => Kind::Audio, _ => Kind::Subs };
         match (kind, id) {
+            ("online", _) => return self.online_act(id, value, at),
+            ("button", "online") => return self.online_open(),
             ("slider", _) => self.adjust(id, store::snap(id, at as f64)),
             ("reset", _) => self.adjust(id, store::range(id).3),
             ("choice", _) => { let mut u = self.unfolded.borrow_mut(); *u = if *u == id { String::new() } else { id.into() } }
             ("option", _) => { self.unfolded.borrow_mut().clear(); self.pick_option(id, value) }
+            ("toggle", "subExact") => { let on = at > 0.5; if on != self.set.on(id) { self.set.set(id, on); self.apply(id) } }
             ("toggle", _) => { self.set.set(id, !self.set.on(id)); self.apply(id) }
+            ("line", "track") if k == Kind::Subs => self.pick_sub(value.parse().unwrap_or(-1)),
+            ("nudge", _) => self.shift_subs(self.set.num(id) + at as f64),
             ("line", "track") => { self.vlc().pick(k, value.parse().unwrap_or(-1)); }
             ("line", "device") => { self.set.set("device", value); self.vlc().device(value); self.keep() }
-            ("title", "addsubs") => self.add_subs(),
+            ("title", "addsubs") => { self.ui().set_online(false); self.add_subs() }
             ("button", "picreset") => { self.set.clear(&["hue", "bri", "con", "sat", "gam"]); self.apply("hue") }
             ("button", "prefs") => return self.prefs(match k { Kind::Video => "video", Kind::Audio => "audio", Kind::Subs => "subs" }),
             ("item", _) => { let p = id.parse().ok().and_then(|i: usize| self.list.borrow().get(i).cloned()); if let Some(p) = p { self.load(&p, 0) } }
@@ -226,14 +260,19 @@ impl App {
         match id {
             "speed" => v.rate(s.num("speed") as f32),
             "adelay" => v.delay(Kind::Audio, s.num(id)),
-            "sdelay" => v.delay(Kind::Subs, s.num(id)),
+            "sdelay" => v.delay(Kind::Subs, if self.own_subs() { 0.0 } else { s.num(id) }),
+            "subBar" => self.run_subs(),
+            "subSpeed" | "subStay" => { self.retime(); self.run_subs() }
+            "subPick" => self.default_sub(),
+            "subLang" => self.lang_sub(),
             "zoom" => v.scale(s.text(id).parse().unwrap_or(0.0)),
             "aspect" => v.aspect(&s.text(id)),
             "crop" => v.crop(&s.text(id)),
             "stereo" => v.channel(s.get(id).unwrap_or(1.0) as i32),
             "hue" | "bri" | "con" | "sat" | "gam" => { let k = ["con", "bri", "hue", "sat", "gam"]; v.picture(k.iter().any(|i| s.num(i) != store::range(i).3).then(|| k.map(|i| s.num(i) as f32))) }
             _ if id.starts_with("eq") => { let b: Vec<f64> = (0..11).map(|i| s.num(&format!("eq{i}"))).collect(); v.equalizer((!s.text("eq").is_empty()).then_some(&b[..])) }
-            _ if id.starts_with("sub") => { let a = self.clone(); self.restyle.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(600), move || a.restart()) }
+            // RLC affiche les sous-titres : c'est immédiat. VLC, lui, ne relit ces choix qu'à son démarrage
+            _ if id.starts_with("sub") => { self.dress_subs(); if self.own_subs() || v.sub() < 0 { self.subs.stale.set(true); return self.keep() } let a = self.clone(); self.restyle.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(600), move || a.restart()) }
             _ => {}
         }
         self.keep()
@@ -242,6 +281,7 @@ impl App {
         ui.set_rows(self.rows.clone().into());
         let a = self.clone(); ui.on_act(move |k, i, v, at| a.act(&k, &i, &v, at));
         let a = self.clone(); ui.on_panel(move |g, t| a.show_panel(&g, &t));
+        let a = self.clone(); ui.on_online_menu(move |x, y| a.online_menu(x, y));
         let a = self.clone(); ui.on_show_tab(move |t| a.show_tab(&t));
         let _ = ui.window();
     }

@@ -142,10 +142,16 @@ Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueNa
 
 [Run]
 Filename: "{app}\rlc.exe"; Description: "{cm:LaunchProgram,RLC}"; Flags: nowait postinstall skipifsilent
+; mise à jour lancée par RLC lui-même : il se rouvre
+Filename: "{app}\rlc.exe"; Parameters: "--updated"; Flags: nowait runasoriginaluser; Check: Relaunch
 Filename: "ms-settings:defaultapps?registeredAppUser=RLC"; Description: "{cm:SetDefault}"; Flags: shellexec nowait postinstall skipifsilent unchecked; Check: not IsAdminInstallMode
 Filename: "ms-settings:defaultapps?registeredAppMachine=RLC"; Description: "{cm:SetDefault}"; Flags: shellexec nowait postinstall skipifsilent unchecked; Check: IsAdminInstallMode
 
 [Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
 // Désinstalleur de Pylon ; vide si Pylon n'est pas là.
 function Pylon: String;
 begin

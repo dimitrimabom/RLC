@@ -3,3 +3,4 @@ __pycache__/
 setup/build/
 setup/Output/
 .venv/
+opensubtitles.key

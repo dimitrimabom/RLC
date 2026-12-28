@@ -1,5 +1,6 @@
 import { T, Label, Btn } from "theme.slint";
 import { Field, Push } from "lib.slint";
+import { Switch } from "panel.slint";
 
 // Cadre commun des boîtes : fond assombri, titre, croix, boutons du bas.
 component Box inherits Rectangle {
@@ -164,5 +165,28 @@ export component Welcome inherits Rectangle {
         }
         if root.step > 0: Push { x: 820 * root.v; y: 671 * root.v; width: 100 * root.v; text: T.fr ? "Retour" : "Back"; clicked => { root.back(); } }
         Push { x: 928 * root.v; y: 671 * root.v; width: 100 * root.v; main: true; text: root.step < 2 ? (T.fr ? "Suivant" : "Next") : (T.fr ? "Terminer" : "Finish"); clicked => { root.next(); } }
+    }
+}
+
+// Nouveau préréglage de sous-titres.
+export component PresetBox inherits Rectangle {
+    in property <string> name; in property <string> auto; in property <string> found;
+    callback save(string, bool); callback away();
+    property <bool> on: true;
+    background: #000000a0;
+    init => { f.text = root.name; f.grab(); }
+    TouchArea { clicked => { root.away(); } scroll-event(e) => { accept } }
+    Rectangle {
+        width: 480 * T.u; height: 300 * T.u; border-radius: 10 * T.u; background: T.stage; border-width: 1px; border-color: T.panel-edge;
+        TouchArea { }
+        Label { x: 24 * T.u; y: 20 * T.u; height: 26 * T.u; text: T.fr ? "Nouveau préréglage" : "New preset"; font-size: 18 * T.u; font-weight: 700; color: T.title; }
+        Label { x: 24 * T.u; y: 66 * T.u; height: 20 * T.u; text: T.fr ? "Nom" : "Name"; color: T.dim; }
+        Rectangle { x: 24 * T.u; y: 92 * T.u; width: 432 * T.u; height: 42 * T.u; border-radius: 5 * T.u; border-width: 1px; border-color: T.accent; background: T.sunk;
+            f := Field { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; fill: T.sunk; hint: T.fr ? "Nom du préréglage" : "Preset name"; accepted => { if (f.text != "") { root.save(f.text, root.on); } } escaped => { root.away(); } } }
+        Label { x: 24 * T.u; y: 160 * T.u; width: 350 * T.u; height: 20 * T.u; text: root.auto; }
+        Label { x: 24 * T.u; y: 184 * T.u; width: 350 * T.u; height: 20 * T.u; text: root.found; font-size: 12 * T.u; color: T.dim; }
+        Switch { x: 388 * T.u; y: 154 * T.u; on: root.on; TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; } } }
+        Push { x: 332 * T.u - self.width - 12 * T.u; y: 242 * T.u; text: T.fr ? "Annuler" : "Cancel"; clicked => { root.away(); } }
+        Push { x: 456 * T.u - self.width; y: 242 * T.u; main: true; able: f.text != ""; text: T.fr ? "Enregistrer" : "Save"; clicked => { root.save(f.text, root.on); } }
     }
 }
