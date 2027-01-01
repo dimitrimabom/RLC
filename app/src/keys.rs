@@ -9,7 +9,7 @@ use On::*;
 pub struct Action { pub id: &'static str, pub fr: &'static str, pub en: &'static str, key: &'static str, also: &'static [&'static str], on: On }
 const fn a(id: &'static str, fr: &'static str, en: &'static str, key: &'static str, on: On) -> Action { Action { id, fr, en, key, also: &[], on } }
 const fn b(id: &'static str, fr: &'static str, en: &'static str, key: &'static str, also: &'static [&'static str], on: On) -> Action { Action { id, fr, en, key, also, on } }
-/// Les noms sont ceux de Pylon : ses raccourcis se reprennent tels quels. « # » ouvre un groupe.
+/// Les noms sont ceux de l'ancienne version : ses raccourcis se reprennent tels quels. « # » ouvre un groupe.
 pub const ACTIONS: [Action; 61] = [
     a("#", "Raccourcis : lecture", "Shortcuts: playback", "", Any),
     a("play", "Lecture ou pause", "Play or pause", "Space", Any), a("stop", "Arrêter", "Stop", "S", Player), b("next", "Fichier suivant", "Next file", "N", &[">"], Player), b("prev", "Fichier précédent", "Previous file", "P", &["<"], Player),

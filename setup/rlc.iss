@@ -152,13 +152,13 @@ function Relaunch: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
 end;
-// Désinstalleur de Pylon ; vide si Pylon n'est pas là.
+// Désinstalleur de l'ancienne version ; vide si elle n'est pas là.
 function Pylon: String;
 begin
   if RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1C5B1A-7C3D-4F0B-9A55-2B0D3E7A9F41}_is1', 'InstallLocation', Result) then Result := AddBackslash(Result) + 'unins000.exe';
   if not FileExists(Result) then Result := '';
 end;
-// Pylon laisse la place à RLC : il est désinstallé avant l'installation, sans rien demander. Sa bibliothèque et ses réglages restent.
+// L'ancienne version laisse la place à RLC : elle est désinstallée avant l'installation, sans rien demander. Sa bibliothèque et ses réglages restent.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Old: String; Code, I: Integer;
 begin

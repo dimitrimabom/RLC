@@ -44,7 +44,7 @@ pub fn base(p: &str) -> String { if url(p) { return crate::net::name(p) } let t 
 pub fn parent(p: &str) -> String { if url(p) { return crate::net::host(p) } Path::new(p).parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()) }
 fn head(d: &str) -> String { format!("{}{SEP}", d.trim_end_matches(SEP)) }
 pub fn inside(p: &str, d: &str) -> bool { p == d || p.starts_with(&head(d)) }
-/// Playlist des favoris, comme dans Pylon : une playlist ordinaire, à ce nom.
+/// Playlist des favoris, comme dans l'ancienne version : une playlist ordinaire, à ce nom.
 pub const FAVS: &str = "Favorites";
 pub fn shown(name: &str, fr: bool) -> String { if name == FAVS && fr { "Favoris".into() } else { name.into() } }
 pub fn thumbs() -> PathBuf { store::dir().join("thumbs") }
