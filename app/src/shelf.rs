@@ -439,7 +439,7 @@ impl App {
                 self.pop(vec![self.one("no", "Affichage", "View", "")], x, y, 300.0, 40.0);
                 return ui.set_menu_view(true)
             }
-            // comme dans Pylon : ce qu'on ajoute ici va dans la bibliothèque et dans cette colonne
+            // comme dans l'ancienne version : ce qu'on ajoute ici va dans la bibliothèque et dans cette colonne
             "add" => vec![self.one("pinFile", "Ajouter un fichier", "Add file", "add"), self.one("pinFolder", "Ajouter un dossier", "Add folder", "new_folder_duo"), Entry { more: true, ..self.one("pinLists", "Ajouter une playlist", "Add playlist", "playlist_duo") }],
             "tile" => { let Some(i) = self.tile(id) else { return }; if i.kind == "head" { return } let p = if matches!(i.kind, "video" | "audio") { format!("file:{}", i.place) } else { i.place }; self.about.replace(p.clone()); self.place_menu(&p, &place) }
             "side" => { if matches!(id, "home" | "videos" | "music" | "network" | "playlists" | "recent" | "add") { return } self.about.replace(id.into()); self.place_menu(id, "") }

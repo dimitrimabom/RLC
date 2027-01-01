@@ -293,7 +293,7 @@ mod tests {
     use super::*;
     #[test]
     fn releases() {
-        let j = r#"[{"tag_name":"v0.9.0","html_url":"https://github.com/a/b","assets":[{"name":"Pylon-Setup.exe"}]},
+        let j = r#"[{"tag_name":"v0.9.0","html_url":"https://github.com/a/b","assets":[{"name":"Autre-Setup.exe"}]},
             {"tag_name":"v0.10.0","html_url":"https://github.com/a/d","assets":[{"name":"rlc_0.10.0_amd64.deb"}]},
             {"tag_name":"v0.2.0-alpha","html_url":"https://github.com/a/c","body":"- **Covers:** x\n- **Genres.** y\n<!-- fr: Pochettes | Genres -->","assets":[{"name":"RLC-Setup-0.2.0.exe","size":5,"digest":"sha256:AB","browser_download_url":"https://x/y"}]}]"#.as_bytes();
         let w = ("rlc-setup-", ".exe");

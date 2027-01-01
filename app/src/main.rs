@@ -20,7 +20,7 @@ mod prefs;
 mod presets;
 #[cfg(windows)]
 mod pylon;
-#[cfg(not(windows))]      // Pylon n'existait que pour Windows
+#[cfg(not(windows))]      // l'ancienne version n'existait que pour Windows
 mod pylon { pub fn there() -> bool { false } pub fn import(_: &crate::library::Library, _: &crate::store::Store) -> (usize, usize, usize, usize) { (0, 0, 0, 0) } }
 mod shelf;
 #[cfg_attr(not(windows), path = "stage_linux.rs")]

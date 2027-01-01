@@ -1,4 +1,4 @@
-//! Reprise des données de Pylon. Sa base n'est ouverte qu'en lecture : rien n'y est modifié.
+//! Reprise des données de l'ancienne version. Sa base n'est ouverte qu'en lecture : rien n'y est modifié.
 use crate::library::{base, parent, thumb_of, thumbs, Library, List};
 use crate::store::{self, Store};
 use std::collections::HashMap;

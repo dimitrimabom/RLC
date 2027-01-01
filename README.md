@@ -9,8 +9,6 @@ Design based on [VLC Redesign](https://www.figma.com/community/file/169146599913
 
 > 🇫🇷 *RLC est un lecteur de vidéos et de musique pour Windows, Linux, les téléphones Android et Android TV. Il est écrit en Rust (ordinateur) et en Kotlin (Android), et lit les fichiers avec le moteur libVLC. Tout est compris : rien d'autre à installer. Son design part de la maquette [VLC Redesign](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) de [Juxtopposed](https://www.youtube.com/@juxtopposed), avec des modifications. RLC est fait avec Claude Code.*
 
-RLC is the new version of **Pylon**, rewritten from scratch. The Python version stays in the history of this repository, under the tag `v0.2.1-alpha`.
-
 ![The player](docs/player.png)
 
 ## Download
@@ -28,7 +26,6 @@ RLC is the new version of **Pylon**, rewritten from scratch. The Python version 
 - The playback engine is included. You do not need VLC, and a VLC you already have is left alone.
 - It installs for the current user, without administrator rights.
 - The installer is not code-signed yet, so Windows may show a warning: "More info", then "Run anyway". The SHA-256 is in the release notes.
-- If you have Pylon, the installer uninstalls it. RLC takes over your library, playlists, bookmarks and settings.
 
 **Android phone and Android TV** (first version, in French only for now)
 
