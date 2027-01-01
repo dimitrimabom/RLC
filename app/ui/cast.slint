@@ -1,0 +1,111 @@
+import { T, Label, Btn } from "theme.slint";
+import { Push } from "lib.slint";
+
+// La lecture sur un autre appareil : ce que ce PC montre à la place de l'image.
+export struct Screen { id: string, name: string, sub: string, tv: bool, on: bool, vol: float }
+
+component Act inherits Rectangle {
+    in property <string> text; in property <image> icon; in property <bool> main;
+    callback clicked();
+    width: l.preferred-width + 60 * T.u; height: 46 * T.u; border-radius: 6 * T.u; border-width: root.main ? 0px : 1px; border-color: T.panel-edge;
+    background: root.main ? (a.has-hover ? T.accent.brighter(12%) : T.accent) : a.has-hover ? T.hover : T.bar;
+    accessible-role: button; accessible-label: root.text; accessible-action-default => { root.clicked(); }
+    Image { x: 18 * T.u; width: 22 * T.u; height: 22 * T.u; source: root.icon; colorize: root.main ? T.on-accent : T.ico; }
+    l := Label { x: 46 * T.u; text: root.text; font-size: 15 * T.u; font-weight: 700; color: root.main ? T.on-accent : T.title; }
+    a := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+component Loud inherits Rectangle {
+    in property <float> level; callback moved(float);
+    height: 20 * T.u;
+    accessible-role: slider; accessible-label: "Volume"; accessible-value: round(root.level * 100);
+    Rectangle { height: 8 * T.u; border-radius: 4 * T.u; background: T.track;
+        Rectangle { x: 0; width: parent.width * root.level; border-radius: 4 * T.u; background: T.title; } }
+    a := TouchArea { mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.moved(self.mouse-x / self.width); } } moved => { root.moved(self.mouse-x / self.width); } }
+}
+
+export component CastStage inherits Rectangle {
+    in property <[Screen]> list; in property <int> count; in property <string> title; in property <string> left; in property <string> at;
+    in property <bool> audio; in property <image> cover; in property <string> song;
+    callback act(string, string, float);
+    background: T.stage;      // hors des boutons, les clics vont à la zone du dessous : menu, pause
+    property <bool> narrow: root.width < 640 * T.u;
+    if root.left != "": VerticalLayout {
+        alignment: center; spacing: 14 * T.u;
+        Label { horizontal-alignment: center; text: T.fr ? root.left + (root.audio ? " a quitté la musique" : " a quitté la vidéo") : root.left + " has left"; font-size: (root.narrow ? 22 : 32) * T.u; font-weight: 700; color: T.strong; }
+        Label { horizontal-alignment: center; text: T.fr ? "Elle est en pause à " + root.at + ". Rien n'est perdu." : "It is paused at " + root.at + ". Nothing is lost."; font-size: 17 * T.u; }
+        HorizontalLayout { alignment: center; spacing: 12 * T.u; padding-top: 14 * T.u;
+            Act { main: true; icon: @image-url("icons/play.svg"); text: T.fr ? "Continuer ici" : "Continue here"; clicked => { root.act("here", "", 0); } }
+            Act { icon: @image-url("icons/send.svg"); text: T.fr ? "Relancer là-bas" : "Start there again"; clicked => { root.act("again", "", 0); } }
+        }
+    }
+    if root.left == "" && root.count == 1: VerticalLayout {
+        alignment: center; spacing: 14 * T.u;
+        HorizontalLayout { alignment: center;
+            if root.audio: Rectangle { width: min(230 * T.u, root.height * 0.4); height: self.width; border-radius: 12 * T.u; clip: true; Image { width: 100%; height: 100%; source: root.cover; image-fit: ImageFit.cover; } }
+            if !root.audio: Image { width: 84 * T.u; height: 84 * T.u; source: root.list.length > 0 && !root.list[0].tv ? @image-url("icons/phone.svg") : @image-url("icons/tv.svg"); colorize: T.ink; }
+        }
+        Label { horizontal-alignment: center; text: root.audio ? root.song : root.title; font-size: (root.narrow ? 22 : 34) * T.u; font-weight: 700; color: T.strong; }
+        Label { horizontal-alignment: center; font-size: 17 * T.u; text: root.audio ? root.title : root.narrow ? "" : T.fr ? "La barre avance avec l'appareil. Tout ce que tu fais ici se fait là-bas." : "The bar follows the device. Whatever you do here happens there."; }
+        if !root.narrow: HorizontalLayout { alignment: center; spacing: 12 * T.u; padding-top: 14 * T.u;
+            Act { main: true; icon: @image-url("icons/arrow_left.svg"); text: root.audio ? (T.fr ? "Ramener le son ici" : "Bring the sound back") : (T.fr ? "Ramener l'image ici" : "Bring the picture back"); clicked => { root.act("home", "", 0); } }
+            Act { icon: @image-url("icons/add.svg"); text: T.fr ? "Ajouter un appareil" : "Add a device"; clicked => { root.act("box", "", 0); } }
+            Act { icon: @image-url("icons/close.svg"); text: T.fr ? "Arrêter" : "Stop"; clicked => { root.act("stopall", "", 0); } }
+        }
+        if root.narrow: HorizontalLayout { alignment: center; Push { main: true; text: T.fr ? "Ramener ici" : "Bring back"; clicked => { root.act("home", "", 0); } } }
+    }
+    if root.left == "" && root.count > 1: VerticalLayout {
+        alignment: center; spacing: 14 * T.u;
+        Label { horizontal-alignment: center; text: root.title; font-size: (root.narrow ? 22 : 34) * T.u; font-weight: 700; color: T.strong; }
+        Label { horizontal-alignment: center; font-size: 17 * T.u; text: root.audio ? (T.fr ? "Le son sort de chacun, avec son propre volume." : "Sound plays on each, with its own volume.") : (T.fr ? "Pause, avance ou recule d'où tu veux : tous suivent." : "Pause or skip from anywhere: they all follow."); }
+        if !root.narrow: HorizontalLayout { alignment: center; spacing: 20 * T.u; padding-top: 12 * T.u; padding-bottom: 12 * T.u;
+            for s in root.list: Rectangle { visible: s.on; width: s.on ? min(320 * T.u, (root.width - 60 * T.u) / max(1, root.count)) : 0px; height: 270 * T.u; border-radius: 12 * T.u; background: T.bar;
+                Image { y: 26 * T.u; width: 72 * T.u; height: 72 * T.u; source: s.tv ? @image-url("icons/tv.svg") : @image-url("icons/phone.svg"); colorize: T.ink; }
+                Label { y: 108 * T.u; width: parent.width - 32 * T.u; horizontal-alignment: center; text: s.name; font-size: 19 * T.u; font-weight: 700; color: T.strong; }
+                Label { y: 136 * T.u; width: parent.width - 32 * T.u; horizontal-alignment: center; text: s.sub; }
+                Image { x: 24 * T.u; y: 167 * T.u; width: 22 * T.u; height: 22 * T.u; source: s.vol > 0 ? @image-url("icons/volume_high.svg") : @image-url("icons/volume_mute.svg"); colorize: T.ico; }
+                Loud { x: 56 * T.u; y: 168 * T.u; width: parent.width - 130 * T.u; level: s.vol; moved(v) => { root.act("vol", s.id, v); } }
+                Label { x: parent.width - 66 * T.u; y: 168 * T.u; width: 44 * T.u; height: 20 * T.u; horizontal-alignment: right; text: round(s.vol * 100) + " %"; }
+                Push { x: 22 * T.u; y: 212 * T.u; width: parent.width - 44 * T.u; height: 38 * T.u; text: T.fr ? "Arrêter" : "Stop"; clicked => { root.act("stop", s.id, 0); } }
+            }
+        }
+        HorizontalLayout { alignment: center; Act { main: true; icon: @image-url("icons/arrow_left.svg"); text: root.audio ? (T.fr ? "Ramener le son ici" : "Bring the sound back") : (T.fr ? "Ramener l'image ici" : "Bring the picture back"); clicked => { root.act("home", "", 0); } } }
+    }
+}
+
+// Rappel en haut de la fenêtre : où sort l'image.
+export component Chip inherits Rectangle {
+    in property <string> text; callback clicked();
+    width: min(230 * T.u, l.preferred-width + 44 * T.u); height: 28 * T.u; border-radius: 6 * T.u; background: a.has-hover ? T.accent-dim.brighter(20%) : T.accent-dim;
+    accessible-role: button; accessible-label: root.text; accessible-action-default => { root.clicked(); }
+    Image { x: 9 * T.u; width: 18 * T.u; height: 18 * T.u; source: @image-url("icons/send.svg"); colorize: T.ink; }
+    l := Label { x: 34 * T.u; width: parent.width - 42 * T.u; text: root.text; font-size: 13 * T.u; font-weight: 700; color: T.ink; }
+    a := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Tous les appareils : en ajouter un, en arrêter un.
+export component CastBox inherits Rectangle {
+    in property <[Screen]> list; in property <bool> looking; in property <bool> audio; in property <bool> some;
+    callback act(string, string, float);
+    TouchArea { clicked => { root.act("box", "", 0); } scroll-event(e) => { accept } }
+    Rectangle {
+        x: max(8 * T.u, root.width - self.width - 150 * T.u); y: 46 * T.u; width: min(390 * T.u, root.width - 16 * T.u); height: v.preferred-height;
+        border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; clip: true; drop-shadow-blur: 20 * T.u; drop-shadow-color: T.shade;
+        TouchArea { }
+        v := VerticalLayout { alignment: start;
+            Rectangle { height: 46 * T.u; background: T.header;
+                Label { x: 18 * T.u; text: T.fr ? "Lire sur…" : "Play on…"; font-weight: 700; color: T.strong; }
+                Btn { x: parent.width - 42 * T.u; size: 20 * T.u; icon: @image-url("icons/close.svg"); label: T.fr ? "Fermer" : "Close"; clicked => { root.act("box", "", 0); } } }
+            Rectangle { height: 8 * T.u; }
+            for s in root.list: Rectangle { height: 64 * T.u;
+                Image { x: 20 * T.u; width: 26 * T.u; height: 26 * T.u; source: s.tv ? @image-url("icons/tv.svg") : @image-url("icons/phone.svg"); colorize: s.on ? T.ink : T.ico; }
+                Label { x: 62 * T.u; y: 11 * T.u; width: parent.width - 190 * T.u; height: 22 * T.u; text: s.name; font-size: 15 * T.u; font-weight: 700; color: T.strong; }
+                Label { x: 62 * T.u; y: 33 * T.u; width: parent.width - 190 * T.u; height: 20 * T.u; text: s.sub; font-size: 13 * T.u; }
+                Push { x: parent.width - self.width - 18 * T.u; main: !s.on; text: s.on ? (T.fr ? "Arrêter" : "Stop") : root.some ? (T.fr ? "Ajouter" : "Add") : (T.fr ? "Lire" : "Play"); clicked => { root.act(s.on ? "stop" : "join", s.id, 0); } }
+            }
+            if root.looking || root.list.length == 0: Label { height: 48 * T.u; horizontal-alignment: center; text: root.looking ? (T.fr ? "Recherche des appareils…" : "Looking for devices…") : (T.fr ? "Aucun appareil. Ouvre RLC sur la télé ou le téléphone." : "No device. Open RLC on the TV or phone."); }
+            Rectangle { height: 8 * T.u; }
+            Rectangle { height: 1px; background: T.rule; }
+            Rectangle { height: 48 * T.u; Label { x: 18 * T.u; width: parent.width - 36 * T.u; font-size: 13 * T.u; wrap: word-wrap; text: root.audio ? (T.fr ? "L'appareil ajouté joue la même musique, avec la même file." : "An added device plays the same music and queue.") : (T.fr ? "L'appareil ajouté lit la même vidéo, au même moment." : "An added device plays the same video, at the same moment."); } }
+        }
+    }
+}

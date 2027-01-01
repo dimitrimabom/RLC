@@ -86,10 +86,11 @@ type Unlock = unsafe extern "C" fn(P, P, *const P);
 type Show = unsafe extern "C" fn(P, P);
 type Setup = unsafe extern "C" fn(*mut P, *mut c_char, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
 /// Image tirée d'une vidéo : VLC la dessine ici au lieu d'une fenêtre.
-struct Shot { buf: Vec<u8>, w: u32, h: u32, n: std::sync::atomic::AtomicU32 }
+struct Shot { buf: Vec<u8>, most: u32, hd: bool, w: u32, h: u32, n: std::sync::atomic::AtomicU32 }
 unsafe extern "C" fn setup(op: *mut P, chroma: *mut c_char, w: *mut u32, h: *mut u32, pitch: *mut u32, lines: *mut u32) -> u32 {
     let s = &mut *(*op as *mut Shot);
-    let k = (480.0 / (*w).max(*h).max(1) as f64).min(1.0);
+    s.hd = *h > 576;
+    let k = (s.most as f64 / (*w).max(*h).max(1) as f64).min(1.0);
     s.w = ((*w as f64 * k) as u32).max(16) & !7;
     s.h = ((*h as f64 * k) as u32).max(16) & !1;
     std::ptr::copy_nonoverlapping(c"RV32".as_ptr(), chroma, 4);
@@ -166,7 +167,7 @@ pub enum Kind { Video, Audio, Subs }
 pub enum State { Idle, Opening, Playing, Paused, Ended, Error }
 
 /// Le moteur : une instance et un lecteur.
-pub struct Vlc { api: Api, inst: P, mp: P, media: std::cell::Cell<P> }
+pub struct Vlc { api: Api, inst: P, mp: P, media: std::cell::Cell<P>, ts: std::sync::Mutex<Option<String>> }
 unsafe impl Send for Vlc {}
 unsafe impl Sync for Vlc {}
 
@@ -184,7 +185,7 @@ impl Vlc {
             let mp = (api.player)(inst);
             (api.mouse)(mp, 0);
             (api.keys)(mp, 0);
-            Some(Vlc { api, inst, mp, media: std::cell::Cell::new(std::ptr::null_mut()) })
+            Some(Vlc { api, inst, mp, media: std::cell::Cell::new(std::ptr::null_mut()), ts: Default::default() })
         }
     }
     unsafe fn media(&self, path: &str) -> P {
@@ -202,6 +203,12 @@ impl Vlc {
         unsafe {
             let m = self.media(path);
             if m.is_null() { return false }
+            // un .ts range parfois le son très en retard sur l'image : sans assez d'avance, il arrive trop tard et VLC le jette
+            let ts = crate::ts::is(path);
+            if ts { for o in [":file-caching=1500", ":network-caching=1500"] { (self.api.option)(m, c(o).as_ptr()) } }
+            let ts = ts && !crate::net::url(path);
+            let from_ms = if ts { crate::ts::land(path, -1, from_ms) } else { from_ms };
+            *self.ts.lock().unwrap() = ts.then(|| path.to_string());
             if from_ms > 0 { (self.api.option)(m, c(&format!(":start-time={:.3}", from_ms as f64 / 1000.0)).as_ptr()) }
             (self.api.set_media)(self.mp, m);
             let old = self.media.replace(m);
@@ -250,7 +257,7 @@ impl Vlc {
     }
     pub fn time(&self) -> i64 { unsafe { (self.api.time)(self.mp) }.max(0) }
     pub fn length(&self) -> i64 { unsafe { (self.api.length)(self.mp) }.max(0) }
-    pub fn seek(&self, ms: i64) { unsafe { (self.api.set_time)(self.mp, ms) } }
+    pub fn seek(&self, ms: i64) { let ts = self.ts.lock().unwrap().clone(); let ms = ts.map_or(ms, |p| crate::ts::land(&p, self.time(), ms)); unsafe { (self.api.set_time)(self.mp, ms) } }
     pub fn shown(&self) -> bool { unsafe { (self.api.has_vout)(self.mp) > 0 } }
     /// Taille de l'image telle qu'on la voit : pixels étirés et vidéo tournée (téléphone) compris.
     pub fn size(&self) -> Option<(f32, f32)> {
@@ -368,18 +375,21 @@ impl Vlc {
             if audio { i.image = file_of(&self.tag(m, 15)).and_then(|p| picture(&p)).map(|p| p.thumbnail(400, 400).to_rgb8()) }
             if i.tags[0] == path.rsplit(SEP).next().unwrap_or("") { i.tags[0].clear() }        // sans titre, VLC donne le nom du fichier
             (self.api.drop_media)(m);
-            if !audio { i.image = self.frame(path, if i.dur > 4000 { (i.dur / 10).clamp(1000, 60_000) } else { 0 }) }
+            if !audio { i.image = self.frame(path, if i.dur > 4000 { (i.dur / 10).clamp(1000, 60_000) } else { 0 }, 480) }
             i
         }
     }
     /// Image à cet instant, en petit. Bloquant : à appeler hors du fil de l'interface.
-    pub fn shot(&self, path: &str, at: i64) -> Option<image::RgbImage> { unsafe { self.frame(path, at) } }
-    unsafe fn frame(&self, path: &str, at: i64) -> Option<image::RgbImage> {
+    pub fn shot(&self, path: &str, at: i64) -> Option<image::RgbImage> { unsafe { self.frame(path, at, 480) } }
+    /// La même en grand, pour passer d'une vidéo à l'autre.
+    pub fn still(&self, path: &str, at: i64) -> Option<image::RgbImage> { unsafe { self.frame(path, at, 1280) } }
+    unsafe fn frame(&self, path: &str, at: i64, most: u32) -> Option<image::RgbImage> {
         let m = self.media(path);
         if m.is_null() { return None }
         for o in [":no-audio", ":avcodec-hw=none", ":no-spu", ":no-sub-autodetect-file", ":input-fast-seek", ":avcodec-threads=2"] { (self.api.option)(m, c(o).as_ptr()) }
+        let at = if crate::ts::is(path) { crate::ts::land(path, -1, at) } else { at };
         (self.api.option)(m, c(&format!(":start-time={:.3}", at as f64 / 1000.0)).as_ptr());
-        let mut shot = Box::new(Shot { buf: vec![], w: 0, h: 0, n: 0.into() });
+        let mut shot = Box::new(Shot { buf: vec![], most, hd: false, w: 0, h: 0, n: 0.into() });
         let op = &mut *shot as *mut Shot as P;
         let mp = (self.api.player)(self.inst);
         (self.api.frames)(mp, lock, unlock, display, op);
@@ -393,7 +403,15 @@ impl Vlc {
         (self.api.drop_player)(mp);
         (self.api.drop_media)(m);
         if n() == 0 { return None }
-        let px = shot.buf.chunks_exact(4).take((shot.w * shot.h) as usize).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        // en haute définition, VLC colore l'écran autrement que ses captures : sans ce calcul, la teinte sauterait au passage
+        let hd = shot.hd && most > 480;
+        let tint = |p: &[u8]| {
+            let (r, g, b) = (p[2] as f32, p[1] as f32, p[0] as f32);
+            let y = 0.299 * r + 0.587 * g + 0.114 * b;
+            let (u, v) = ((b - y) / 1.772, (r - y) / 1.402);
+            [y + 1.5748 * v, y - 0.1873 * u - 0.4681 * v, y + 1.8556 * u].map(|x| x.round() as u8)
+        };
+        let px = shot.buf.chunks_exact(4).take((shot.w * shot.h) as usize).flat_map(|p| if hd { tint(p) } else { [p[2], p[1], p[0]] }).collect();
         image::RgbImage::from_raw(shot.w, shot.h, px)
     }
     /// Volume réel du fichier en `n` hauteurs de 0 à 1. Bloquant : à appeler hors du fil de l'interface.

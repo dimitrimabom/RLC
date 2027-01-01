@@ -110,7 +110,7 @@ export component Welcome inherits Rectangle {
     Rectangle {
         width: 1090 * root.v; height: 759 * root.v; border-radius: 14 * root.v; background: T.stage; border-width: 1px; border-color: T.edge; clip: true;
         if root.step == 0: Rectangle {
-            Image { source: @image-url("icons/rlc.svg"); width: 150 * root.v; height: 150 * root.v; y: 112 * root.v; }
+            Image { source: @image-url("icons/rlc.svg"); width: 150 * root.v; height: 150 * root.v; colorize: T.ink; y: 112 * root.v; }
             Label { y: 280 * root.v; height: 50 * root.v; text: T.fr ? "Bienvenue dans RLC" : "Welcome to RLC"; font-size: 34 * root.v; color: T.strong; }
             Label { x: 248 * root.v; y: 362 * root.v; width: 595 * root.v; height: 84 * root.v; wrap: word-wrap; vertical-alignment: top; font-size: 17 * root.v; color: T.heading;
                 text: T.fr ? "RLC lit presque tous les fichiers vidéo et audio, ainsi que les flux du réseau. Il retient où tu en es et range tes vidéos et ta musique." : "RLC plays most video and audio files as well as network streams. It remembers where you stopped and keeps your videos and music tidy."; }
@@ -124,7 +124,7 @@ export component Welcome inherits Rectangle {
             Rectangle {
                 x: 17 * root.v; y: 19 * root.v; width: 1056 * root.v; height: 594 * root.v; background: T.track; clip: true;
                 Rectangle { y: 0; height: 22 * root.v; background: T.bar;
-                    Image { x: 8 * root.v; width: 12 * root.v; height: 12 * root.v; source: @image-url("icons/rlc.svg"); }
+                    Image { x: 8 * root.v; width: 12 * root.v; height: 12 * root.v; source: @image-url("icons/rlc.svg"); colorize: T.ink; }
                     for i in [{ s: @image-url("icons/minimize.svg"), x: 81 }, { s: @image-url("icons/maximize.svg"), x: 61 }, { s: @image-url("icons/fullscreen.svg"), x: 41 }, { s: @image-url("icons/close.svg"), x: 21 }]: Image { x: parent.width - i.x * root.v; width: 13 * root.v; height: 13 * root.v; source: i.s; colorize: T.ico; } }
                 Label { y: 215 * root.v; height: 36 * root.v; text: T.fr ? "Choisis ta couleur" : "Select your preferred color"; font-size: 24 * root.v; color: T.title; }
                 Label { y: 257 * root.v; height: 26 * root.v; text: T.fr ? "Tu pourras en changer dans les réglages." : "You can change it later in the settings."; font-size: 17 * root.v; color: T.heading; }
@@ -181,11 +181,11 @@ export component PresetBox inherits Rectangle {
         TouchArea { }
         Label { x: 24 * T.u; y: 20 * T.u; height: 26 * T.u; text: T.fr ? "Nouveau préréglage" : "New preset"; font-size: 18 * T.u; font-weight: 700; color: T.title; }
         Label { x: 24 * T.u; y: 66 * T.u; height: 20 * T.u; text: T.fr ? "Nom" : "Name"; color: T.dim; }
-        Rectangle { x: 24 * T.u; y: 92 * T.u; width: 432 * T.u; height: 42 * T.u; border-radius: 5 * T.u; border-width: 1px; border-color: T.accent; background: T.sunk;
+        Rectangle { x: 24 * T.u; y: 92 * T.u; width: 432 * T.u; height: 42 * T.u; border-radius: 5 * T.u; border-width: 1px; border-color: T.ink; background: T.sunk;
             f := Field { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; fill: T.sunk; hint: T.fr ? "Nom du préréglage" : "Preset name"; accepted => { if (f.text != "") { root.save(f.text, root.on); } } escaped => { root.away(); } } }
         Label { x: 24 * T.u; y: 160 * T.u; width: 350 * T.u; height: 20 * T.u; text: root.auto; }
         Label { x: 24 * T.u; y: 184 * T.u; width: 350 * T.u; height: 20 * T.u; text: root.found; font-size: 12 * T.u; color: T.dim; }
-        Switch { x: 388 * T.u; y: 154 * T.u; on: root.on; TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; } } }
+        Switch { x: 410 * T.u; y: 158 * T.u; on: root.on; TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; } } }
         Push { x: 332 * T.u - self.width - 12 * T.u; y: 242 * T.u; text: T.fr ? "Annuler" : "Cancel"; clicked => { root.away(); } }
         Push { x: 456 * T.u - self.width; y: 242 * T.u; main: true; able: f.text != ""; text: T.fr ? "Enregistrer" : "Save"; clicked => { root.save(f.text, root.on); } }
     }

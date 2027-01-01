@@ -75,7 +75,7 @@ fn menu(ui: &Main, (x, y): (i32, i32)) {
         }
         let Some(m) = slot.as_ref() else { return };
         let (from, to) = (ui.global::<T>(), m.global::<T>());
-        to.set_fr(from.get_fr()); to.set_u(from.get_u());
+        to.set_clear(from.get_clear()); to.set_fr(from.get_fr()); to.set_u(from.get_u());
         let k = ui.window().scale_factor() * from.get_u();
         let (wide, tall, gap) = ((260.0 * k).round() as i32, (206.0 * k).round() as i32, (6.0 * k) as i32);
         // au-dessus de l'icône, sans mordre sur la barre des tâches

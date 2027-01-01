@@ -11,7 +11,7 @@ export component Field inherits Rectangle {
     in property <string> hint;
     in property <image> icon;
     in property <bool> has-icon;
-    in property <color> fill: #161616;
+    in property <color> fill: T.light ? T.control : #161616;
     in property <InputType> kind: InputType.text;
     callback edited(string); callback accepted(); callback escaped();
     public function grab() { input.focus(); }
@@ -40,35 +40,55 @@ export component Push inherits Rectangle {
     a := TouchArea { enabled: root.able; mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// Liste d'actions, posée n'importe où ; elle reste dans la fenêtre.
+// Les lignes d'un menu.
+component Lines inherits Rectangle {
+    in property <[Entry]> entries; in property <float> step: 48; in property <string> lit;      // la ligne dont la suite est ouverte reste allumée
+    callback pick(string); callback over(string, bool, length);
+    out property <length> full: list.preferred-height + 6 * T.u;
+    border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; clip: true;
+    drop-shadow-blur: 20 * T.u; drop-shadow-color: T.shade;
+    Flickable {
+        y: 3 * T.u; height: parent.height - 6 * T.u; interactive: false; content-width: self.width; content-height: list.preferred-height;
+        list := VerticalLayout { alignment: start; for e in root.entries: line := Rectangle {
+            height: e.sep ? 9 * T.u : root.step * T.u;
+            accessible-role: AccessibleRole.button; accessible-label: e.text;
+            if e.sep: Rectangle { x: 8 * T.u; width: parent.width - 16 * T.u; height: 1px; background: T.rule; }
+            if !e.sep: Rectangle {
+                Rectangle { x: 4 * T.u; width: parent.width - 8 * T.u; border-radius: 4 * T.u; background: T.hover; visible: ea.has-hover || (e.more && e.id == root.lit); }
+                property <bool> pic: e.icon.width > 0;
+                if self.pic: Image { x: 18 * T.u; width: 24 * T.u; height: 24 * T.u; source: e.icon; colorize: e.tint ? T.ico : transparent; }
+                Label { x: (parent.pic ? 52 : 18) * T.u; width: parent.width - self.x - (e.checked || e.more ? 46 * T.u : e.key != "" ? 100 * T.u : 12 * T.u); text: e.text; color: ea.has-hover ? T.title : T.text; }
+                if e.key != "": Label { x: parent.width - self.width - 18 * T.u; text: e.key; color: T.dim; }
+                if e.checked || e.more: Image { x: parent.width - 40 * T.u; width: 24 * T.u; height: 24 * T.u; source: e.more ? @image-url("icons/chevron_right.svg") : @image-url("icons/check_active.svg"); colorize: e.more ? T.ico : T.ink; }
+                ea := TouchArea { mouse-cursor: pointer; clicked => { root.pick(e.id); } changed has-hover => { if (self.has-hover) { root.over(e.id, e.more, line.y); } } }
+            }
+        } }
+    }
+}
+// Liste d'actions, posée n'importe où ; elle reste dans la fenêtre. Au survol, une ligne qui a une suite l'ouvre à côté.
 export component Menu inherits Rectangle {
     in property <[Entry]> entries; in property <length> at-x; in property <length> at-y; in property <float> wide: 265;
     in property <float> step: 48;
-    callback pick(string); callback away();
+    in property <[Entry]> sub; in property <string> sub-of;
+    callback pick(string); callback away(); callback more(string);
+    property <string> want; property <length> aimed-y; property <length> sub-y;
     TouchArea { clicked => { root.away(); } pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.away(); } } scroll-event(e) => { accept } }
-    box := Rectangle {
-        property <length> full: list.preferred-height + 6 * T.u;
+    // un court délai : aller en biais vers la suite ne la referme pas
+    Timer { interval: 140ms; running: root.want != root.sub-of; triggered => { root.sub-y = root.aimed-y; root.more(root.want); } }
+    box := Lines {
+        entries: root.entries; step: root.step; lit: root.sub-of;
         width: root.wide * T.u; height: min(self.full, root.height - 16 * T.u);
         x: max(4 * T.u, min(root.at-x, root.width - self.width - 8 * T.u)); y: max(8 * T.u, min(root.at-y, root.height - self.height - 8 * T.u));
-        border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; clip: true;
-        drop-shadow-blur: 20 * T.u; drop-shadow-color: #000000a0;
-        Flickable {
-            y: 3 * T.u; height: parent.height - 6 * T.u; interactive: false; content-width: self.width; content-height: list.preferred-height;
-            list := VerticalLayout { alignment: start; for e in root.entries: Rectangle {
-                height: e.sep ? 9 * T.u : root.step * T.u;
-                accessible-role: AccessibleRole.button; accessible-label: e.text;
-                if e.sep: Rectangle { x: 8 * T.u; width: parent.width - 16 * T.u; height: 1px; background: T.rule; }
-                if !e.sep: Rectangle {
-                    Rectangle { x: 4 * T.u; width: parent.width - 8 * T.u; border-radius: 4 * T.u; background: T.hover; visible: ea.has-hover; }
-                    property <bool> pic: e.icon.width > 0;
-                    if self.pic: Image { x: 18 * T.u; width: 24 * T.u; height: 24 * T.u; source: e.icon; colorize: e.tint ? T.ico : transparent; }
-                    Label { x: (parent.pic ? 52 : 18) * T.u; width: parent.width - self.x - (e.checked || e.more ? 46 * T.u : e.key != "" ? 100 * T.u : 12 * T.u); text: e.text; color: ea.has-hover ? T.title : T.text; }
-                    if e.key != "": Label { x: parent.width - self.width - 18 * T.u; text: e.key; color: T.dim; }
-                    if e.checked || e.more: Image { x: parent.width - 40 * T.u; width: 24 * T.u; height: 24 * T.u; source: e.more ? @image-url("icons/chevron_right.svg") : @image-url("icons/check_active.svg"); colorize: e.more ? T.ico : T.accent; }
-                    ea := TouchArea { mouse-cursor: pointer; clicked => { root.pick(e.id); } }
-                }
-            } }
-        }
+        over(id, on, y) => { root.aimed-y = y; root.want = on ? id : ""; }
+        pick(id) => { root.pick(id); }
+    }
+    if root.sub-of != "": Lines {
+        entries: root.sub; step: root.step;
+        width: 265 * T.u; height: min(self.full, root.height - 16 * T.u);
+        x: box.x + box.width + self.width + 12 * T.u <= root.width ? box.x + box.width + 4 * T.u : max(4 * T.u, box.x - self.width - 4 * T.u);
+        y: max(8 * T.u, min(box.y + root.sub-y, root.height - self.height - 8 * T.u));
+        over(id, on, y) => { root.want = root.sub-of; }
+        pick(id) => { root.pick(id); }
     }
 }
 
@@ -97,12 +117,12 @@ export component ViewMenu inherits Rectangle {
     TouchArea { clicked => { root.away(); } pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.away(); } } scroll-event(e) => { accept } }
     Rectangle {
         width: 300 * T.u; height: 385 * T.u; x: max(4 * T.u, min(root.at-x, root.width - self.width - 8 * T.u)); y: max(8 * T.u, min(root.at-y, root.height - self.height - 8 * T.u));
-        border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; drop-shadow-blur: 20 * T.u; drop-shadow-color: #000000a0;
+        border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; drop-shadow-blur: 20 * T.u; drop-shadow-color: T.shade;
         TouchArea { }
         for v[i] in root.all: Rectangle {
             y: (8 + 40 * i + (i > 3 ? 9 : 0)) * T.u; height: 40 * T.u; accessible-role: button; accessible-label: T.fr ? v.fr : v.en; accessible-action-default => { root.pick("look:" + v.id); }
             Rectangle { x: 5 * T.u; width: parent.width - 10 * T.u; border-radius: 5 * T.u; background: T.hover; visible: va.has-hover; }
-            Image { x: 18 * T.u; width: 24 * T.u; height: 24 * T.u; source: v.icon; colorize: v.id == root.now ? T.accent : T.ico; }
+            Image { x: 18 * T.u; width: 24 * T.u; height: 24 * T.u; source: v.icon; colorize: v.id == root.now ? T.ink : T.ico; }
             Label { x: 54 * T.u; width: 160 * T.u; font-size: 15 * T.u; text: T.fr ? v.fr : v.en; color: v.id == root.now ? T.strong : va.has-hover ? T.title : T.text; }
             Label { x: 190 * T.u; width: 92 * T.u; horizontal-alignment: right; font-size: 13 * T.u; text: root.keys.length > i ? root.keys[i] : ""; color: T.mark; }
             va := TouchArea { mouse-cursor: pointer; clicked => { root.pick("look:" + v.id); } }
@@ -129,7 +149,7 @@ component Head inherits Rectangle {
     property <bool> on: root.sort == root.up || root.sort == root.down;
     height: 34 * T.u; accessible-role: button; accessible-label: root.text; accessible-action-default => { a.clicked(); }
     l := Label { x: 0; width: min(self.preferred-width, root.width - 18 * T.u); text: root.text; font-weight: root.on && root.able ? 700 : 400; color: root.on && root.able ? T.strong : a.has-hover && root.able ? T.title : T.dim; }
-    if root.on && root.able: Path { x: l.width + 6 * T.u; width: 8 * T.u; height: 5 * T.u; viewbox-width: 8; viewbox-height: 5; stroke: T.accent; stroke-width: 2 * T.u; commands: root.sort == root.up ? "M0 5L4 0L8 5" : "M0 0L4 5L8 0"; }
+    if root.on && root.able: Path { x: l.width + 6 * T.u; width: 8 * T.u; height: 5 * T.u; viewbox-width: 8; viewbox-height: 5; stroke: T.ink; stroke-width: 2 * T.u; commands: root.sort == root.up ? "M0 5L4 0L8 5" : "M0 0L4 5L8 0"; }
     a := TouchArea { enabled: root.able; mouse-cursor: pointer; clicked => { root.pick(root.sort == root.up ? root.down : root.sort == root.down ? root.up : root.first-down ? root.down : root.up); } }
 }
 // Boîte « nom de la playlist », avec ou sans choix de fichiers.
@@ -172,7 +192,7 @@ component Cell inherits Rectangle {
     accessible-role: button; accessible-label: root.it.name; accessible-description: root.it.sub; accessible-action-default => { root.open(); }
     if root.it.kind == "head": Rectangle {
         Label { x: 0px; text: root.it.name; font-size: 18 * T.u; font-weight: 700; color: T.title; }
-        Label { x: parent.width - self.width - 8 * T.u; text: T.fr ? "Tout voir" : "See all"; color: ha.has-hover ? T.accent : T.dim; }
+        Label { x: parent.width - self.width - 8 * T.u; text: T.fr ? "Tout voir" : "See all"; color: ha.has-hover ? T.ink : T.dim; }
         ha := TouchArea { mouse-cursor: pointer; clicked => { root.all(); } }
     }
     if root.it.kind != "head": Rectangle {
@@ -190,23 +210,23 @@ component Cell inherits Rectangle {
             }
             if root.it.progress > 0 && !root.rows: Rectangle { x: (root.line ? 0 : root.tile ? 6 : 8) * T.u; y: parent.height - (root.line ? 3 : root.tile ? 9 : 10) * T.u; width: parent.width - 2 * self.x; height: (root.line ? 3 : 4) * T.u; border-radius: 2 * T.u; background: #00000090;
                 Rectangle { x: 0; width: parent.width * root.it.progress; border-radius: 2 * T.u; background: T.accent; } }
-            if !root.flat: Rectangle { border-radius: root.it.round ? self.width / 2 : root.it.rad * T.u; border-width: 2 * T.u; border-color: T.accent; visible: a.has-hover || root.it.now; opacity: root.it.now ? 1 : 0.6; }
+            if !root.flat: Rectangle { border-radius: root.it.round ? self.width / 2 : root.it.rad * T.u; border-width: 2 * T.u; border-color: T.ink; visible: a.has-hover || root.it.now; opacity: root.it.now ? 1 : 0.6; }
         }
         // icônes et liste
-        if !root.rows && !root.tile: Label { x: root.line ? 44 * T.u : 0px; y: root.line ? 0px : root.ph + (root.it.small ? 6 : 11) * T.u; width: root.line ? parent.width - (root.plain ? 52 : 164) * T.u : root.pw; height: root.line ? parent.height : (root.it.small ? 20 : 24) * T.u; font-size: (root.line ? 14 : root.it.small ? 13 : 16) * T.u; text: root.it.name; color: root.it.now ? T.accent : root.line ? T.text : T.title; horizontal-alignment: root.it.round && !root.line ? center : left; }
+        if !root.rows && !root.tile: Label { x: root.line ? 44 * T.u : 0px; y: root.line ? 0px : root.ph + (root.it.small ? 6 : 11) * T.u; width: root.line ? parent.width - (root.plain ? 52 : 164) * T.u : root.pw; height: root.line ? parent.height : (root.it.small ? 20 : 24) * T.u; font-size: (root.line ? 14 : root.it.small ? 13 : 16) * T.u; text: root.it.name; color: root.it.now ? T.ink : root.line ? T.text : T.title; horizontal-alignment: root.it.round && !root.line ? center : left; }
         if !root.rows && !root.tile && !root.plain && (root.line || !root.it.small): Label { x: root.line ? parent.width - self.width - 10 * T.u : 0px; y: root.line ? 0px : root.ph + 34 * T.u; width: root.line ? min(self.preferred-width, 110 * T.u) : root.pw; height: root.line ? parent.height : 22 * T.u; font-size: (root.line ? 14 : 15) * T.u; text: root.it.sub; color: root.line ? T.dim : T.text; horizontal-alignment: root.it.round && !root.line ? center : left; }
         // mosaïque
-        if root.tile: Label { x: 150 * T.u; y: 15 * T.u; width: parent.width - 160 * T.u; height: 24 * T.u; font-size: 16 * T.u; text: root.it.name; color: root.it.now ? T.accent : T.title; }
+        if root.tile: Label { x: 150 * T.u; y: 15 * T.u; width: parent.width - 160 * T.u; height: 24 * T.u; font-size: 16 * T.u; text: root.it.name; color: root.it.now ? T.ink : T.title; }
         if root.tile: Label { x: 150 * T.u; y: 40 * T.u; width: parent.width - 160 * T.u; height: 20 * T.u; text: root.it.l1; color: T.dim; }
         if root.tile: Label { x: 150 * T.u; y: 60 * T.u; width: parent.width - 160 * T.u; height: 20 * T.u; text: root.it.l2; color: T.dim; }
         // détails
         if root.rows: Rectangle {
-            Label { x: 44 * T.u; width: (Cols.x-dur - 54) * T.u; text: root.it.name; color: root.it.now ? T.accent : T.title; }
+            Label { x: 44 * T.u; width: (Cols.x-dur - 54) * T.u; text: root.it.name; color: root.it.now ? T.ink : T.title; }
             Label { x: Cols.x-dur * T.u; width: 130 * T.u; text: root.it.x1; color: T.ico; }
             if Cols.type: Label { x: Cols.x-type * T.u; width: 120 * T.u; text: root.it.x2; color: T.ico; }
             Label { x: Cols.x-size * T.u; width: 120 * T.u; text: root.it.x3; color: T.ico; }
             if Cols.date: Label { x: Cols.x-date * T.u; width: 160 * T.u; text: root.it.x4; color: T.ico; }
-            if Cols.seen && root.it.seen: Label { x: Cols.x-seen * T.u; text: T.fr ? "Vu" : "Watched"; color: T.accent; }
+            if Cols.seen && root.it.seen: Label { x: Cols.x-seen * T.u; text: T.fr ? "Vu" : "Watched"; color: T.ink; }
             if Cols.seen && !root.it.seen && root.it.progress > 0: Rectangle { x: Cols.x-seen * T.u; width: 150 * T.u; height: 5 * T.u; border-radius: 3 * T.u; background: T.track; Rectangle { x: 0; width: parent.width * root.it.progress; border-radius: 3 * T.u; background: T.accent; } }
             if Cols.seen && !root.it.seen && root.it.progress > 0: Label { x: (Cols.x-seen + 164) * T.u; font-size: 13 * T.u; text: round(root.it.progress * 100) + " %"; color: T.ico; }
         }
@@ -260,7 +280,7 @@ export component Shelf inherits Rectangle {
             navs := VerticalLayout { alignment: start; for s in root.side: Rectangle {
                 height: 46 * T.u; accessible-role: AccessibleRole.button; accessible-label: s.text;
                 Rectangle { x: 5 * T.u; y: 3 * T.u; width: parent.width - 10 * T.u; height: 40 * T.u; border-radius: 4 * T.u; background: T.hover; visible: s.on || na.has-hover; }
-                Image { x: root.slim ? (parent.width - self.width) / 2 : 19 * T.u; width: 24 * T.u; height: 24 * T.u; source: s.icon; colorize: s.on && s.tint ? T.accent : s.tint ? T.ico : transparent; }
+                Image { x: root.slim ? (parent.width - self.width) / 2 : 19 * T.u; width: 24 * T.u; height: 24 * T.u; source: s.icon; colorize: s.on && s.tint ? T.ink : s.tint ? T.ico : transparent; }
                 if !root.slim: Label { x: 54 * T.u; width: parent.width - 62 * T.u; text: s.text; color: s.on ? T.strong : T.text; }
                 na := TouchArea { mouse-cursor: pointer; clicked => { if (s.id == "add") { root.menu("add", "", "", self.absolute-position.x + self.width + 4 * T.u, self.absolute-position.y); } else { root.go(s.id); } }
                     pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.menu("side", s.id, s.text, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } } }
@@ -320,7 +340,7 @@ export component Shelf inherits Rectangle {
     // ce qui joue
     card := Rectangle {
         visible: root.has-media; width: 391 * T.u; height: 339 * T.u; x: root.width - self.width - 6 * T.u; y: root.height - self.height - 6 * T.u;
-        border-radius: 12 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; drop-shadow-blur: 24 * T.u; drop-shadow-color: #000000b0;
+        border-radius: 12 * T.u; background: T.bar; border-width: 1px; border-color: T.panel-edge; drop-shadow-blur: 24 * T.u; drop-shadow-color: T.shade;
         TouchArea { }
         Rectangle { x: 8 * T.u; y: 8 * T.u; width: 375 * T.u; height: 211 * T.u; border-radius: 6 * T.u; background: root.audio ? root.ground : #000000; clip: true;
             Image { width: 100%; height: 100%; source: root.cover; image-fit: contain; }
@@ -356,7 +376,7 @@ export component Beside inherits Rectangle {
             navs := VerticalLayout { alignment: start; for s in root.side: Rectangle {
                 height: 46 * T.u; accessible-role: AccessibleRole.button; accessible-label: s.text;
                 Rectangle { x: 5 * T.u; y: 3 * T.u; width: 40 * T.u; height: 40 * T.u; border-radius: 4 * T.u; background: T.hover; visible: s.on || na.has-hover; }
-                Image { width: 24 * T.u; height: 24 * T.u; source: s.icon; colorize: s.on && s.tint ? T.accent : s.tint ? T.ico : transparent; }
+                Image { width: 24 * T.u; height: 24 * T.u; source: s.icon; colorize: s.on && s.tint ? T.ink : s.tint ? T.ico : transparent; }
                 na := TouchArea { mouse-cursor: pointer;
                     clicked => { if (s.id == "add") { root.menu("add", "", "", self.absolute-position.x + self.width + 4 * T.u, self.absolute-position.y); } else if (s.on) { root.folded = !root.folded; } else { root.folded = false; root.go(s.id); } }
                     pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.menu("side", s.id, s.text, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } } }

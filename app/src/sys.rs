@@ -10,6 +10,12 @@ use windows::Win32::Networking::WinInet::*;
 pub const SEP: char = '\\';
 pub fn data(name: &str) -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(name) }
 pub fn french() -> bool { unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x0c } }
+/// Windows est-il réglé sur le thème clair, pour les applications ?
+pub fn light() -> bool {
+    use windows::{core::w, Win32::System::Registry::*};
+    let (mut v, mut n) = (0u32, 4u32);
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as _), Some(&mut n)).is_ok() && v == 1 }
+}
 pub fn gentle() {}
 pub fn hidden(m: &std::fs::Metadata) -> bool { m.file_attributes() & 6 != 0 }
 /// Fichier resté en ligne (OneDrive) : le lire le ferait télécharger.

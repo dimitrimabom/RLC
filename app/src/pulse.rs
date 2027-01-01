@@ -110,6 +110,75 @@ pub fn rings(name: &str) -> Vec<Pixels> {
     }).collect()
 }
 
+/// Les images du halo pour les autres appareils : « art », la pochette ou le dessin ; « glow », sa lumière ; « back », le fond ; « r0 » à « r9 », le dessin de plus en plus ouvert.
+pub fn part(a: &Result<std::path::PathBuf, String>, what: &str) -> Option<Vec<u8>> {
+    let png = |i: image::DynamicImage| { let mut out = std::io::Cursor::new(vec![]); i.write_to(&mut out, image::ImageFormat::Png).ok()?; Some(out.into_inner()) };
+    let light = |i: &image::RgbaImage, gain: f32| {
+        let (g, _) = glow(i, gain);
+        // un PNG garde les couleurs entières, sans la transparence déjà comptée
+        let px = g.as_slice().iter().flat_map(|p| { let k = |v: u8| if p.a == 0 { 0 } else { (v as u32 * 255 / p.a as u32).min(255) as u8 }; [k(p.r), k(p.g), k(p.b), p.a] }).collect();
+        image::RgbaImage::from_raw(g.width(), g.height(), px)
+    };
+    match (a, what) {
+        (Ok(p), "art") => std::fs::read(p).ok(),
+        (Ok(p), "glow") => png(light(&crate::vlc::picture(&p.to_string_lossy())?.thumbnail(240, 240).to_rgba8(), 1.0)?.into()),
+        (Ok(p), "back") => { let b = backdrop(&crate::vlc::picture(&p.to_string_lossy())?); png(image::RgbImage::from_raw(b.width(), b.height(), b.as_bytes().to_vec())?.into()) }
+        (Err(n), "art") => png(drawn(n, 0.35)?.into()),
+        (Err(n), "glow") => png(light(&drawn(n, 0.0)?, 2.2)?.into()),
+        (Err(n), w) => { let i: u8 = w.strip_prefix('r')?.parse().ok()?; png(drawn(n, i.min(9) as f32 / 9.0)?.into()) }
+        _ => None
+    }
+}
+/// L'image rangée dans un morceau (mp3, m4a, flac), lue sans VLC ; rien si elle n'est pas là où on l'attend.
+fn inside(p: &std::path::Path) -> Option<image::DynamicImage> {
+    use std::io::{Read, Seek, SeekFrom};
+    const PART: u64 = 3 << 20;
+    let mut f = std::fs::File::open(p).ok()?;
+    let m = f.metadata().ok()?;
+    if crate::sys::away(&m) { return None }      // resté en ligne : le lire le ferait télécharger
+    let find = |b: &[u8], w: &[u8]| b.windows(w.len()).position(|x| x == w);
+    let look = |b: &[u8]| {
+        let flac = b.starts_with(b"fLaC").then_some(0);
+        let b = &b[flac.or_else(|| find(b, b"APIC")).or_else(|| find(b, b"covr"))?..];
+        let i = [find(b, &[0xff, 0xd8, 0xff]), find(b, b"\x89PNG\r\n")].into_iter().flatten().min()?;
+        image::load_from_memory(&b[i..]).ok()
+    };
+    let mut b = vec![];
+    f.by_ref().take(PART).read_to_end(&mut b).ok()?;
+    look(&b).or_else(|| {      // les m4a la mettent souvent à la fin
+        f.seek(SeekFrom::Start(m.len().checked_sub(PART).filter(|_| m.len() > PART)?)).ok()?;
+        b.clear(); f.take(PART).read_to_end(&mut b).ok()?;
+        look(&b)
+    })
+}
+/// La vignette d'un titre dans la file.
+pub fn thumb(a: &Result<std::path::PathBuf, String>, audio: bool) -> Option<Vec<u8>> {
+    // un morceau pas encore analysé : son image, ou à défaut le dessin de son nom
+    let found = match a { Ok(p) if crate::sound(p) => inside(p).ok_or(p.file_name()?.to_string_lossy().into_owned()), Ok(p) => Ok(crate::vlc::picture(&p.to_string_lossy())?), Err(n) => Err(n.clone()) };
+    let i = match &found {
+        Ok(i) => i.resize_to_fill(120, 120, image::imageops::FilterType::Triangle),
+        Err(n) => {
+            let tree = resvg::usvg::Tree::from_str(&art::cover(n, audio).0, &Default::default()).ok()?;
+            let (w, h) = (tree.size().width(), tree.size().height());
+            let k = 120.0 / w.min(h);
+            let mut map = resvg::tiny_skia::Pixmap::new(120, 120)?;
+            let g = art::cover(n, audio).1;
+            map.fill(resvg::tiny_skia::Color::from_rgba8((g >> 16) as u8, (g >> 8) as u8, g as u8, 255));
+            resvg::render(&tree, resvg::tiny_skia::Transform::from_translate((120.0 - w * k) / 2.0, (120.0 - h * k) / 2.0).pre_scale(k, k), &mut map.as_mut());
+            image::RgbaImage::from_raw(120, 120, map.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect())?.into()
+        }
+    };
+    let mut out = std::io::Cursor::new(vec![]);
+    i.to_rgb8().write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+fn drawn(name: &str, e: f32) -> Option<image::RgbaImage> {
+    let tree = resvg::usvg::Tree::from_str(&art::ring(name, e, false).0, &Default::default()).ok()?;
+    let mut map = resvg::tiny_skia::Pixmap::new(560, 560)?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(2.8, 2.8).pre_scale(200.0 / tree.size().width(), 200.0 / tree.size().height()), &mut map.as_mut());
+    image::RgbaImage::from_raw(560, 560, map.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
