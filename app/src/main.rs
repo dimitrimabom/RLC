@@ -1,6 +1,7 @@
 //! RLC : le lecteur et sa fenêtre. VLC dessine l'image, l'interface est posée dessus.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod art;
+mod cast;
 mod convert;
 mod crash;
 #[cfg(not(windows))]
@@ -8,6 +9,7 @@ mod film;
 mod library;
 mod more;
 mod keys;
+mod link;
 mod net;
 mod peek;
 mod online;
@@ -29,6 +31,7 @@ mod sys;
 mod tray;
 mod store;
 mod subs;
+mod ts;
 mod update;
 mod vlc;
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -77,6 +80,10 @@ fn dress_song(ui: &Main, (cover, sleeve, light, dark, back): Sleeve) {
     ui.set_cover(Image::from_rgb8(cover)); ui.set_sleeve(Image::from_rgba8_premultiplied(sleeve)); ui.set_glow(Image::from_rgba8_premultiplied(light));
     ui.set_pictured(true); ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | dark));
 }
+/// Passage d'une vidéo à l'autre : la première image de la suivante couvre l'écran pendant que VLC change de fichier.
+#[derive(Default)]
+struct Turn { on: Cell<bool>, n: Cell<u64>, to: RefCell<Option<PathBuf>>, lift: Cell<Option<(Instant, bool)>>, wait: Timer, ready: Cell<u64>, pics: Stills }
+type Stills = Arc<Mutex<HashMap<PathBuf, (i64, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>>>;
 /// Halo de la musique en cours : mesures du son, dessins préparés, horloge.
 #[derive(Default)]
 struct Halo { beats: RefCell<Vec<[f32; 2]>>, rings: RefCell<Vec<Image>>, clock: RefCell<pulse::Clock>, now: Cell<[f32; 2]>, turn: Cell<f32>, timer: Timer }
@@ -92,10 +99,10 @@ struct App {
     fr: Cell<bool>, set: store::Store, rows: Rc<VecModel<Row>>, unfolded: RefCell<String>, eq_names: RefCell<Vec<String>>,
     lengths: Arc<Mutex<HashMap<PathBuf, i64>>>, busy: Arc<AtomicBool>, shuffled: RefCell<Option<Vec<PathBuf>>>,
     added: RefCell<Vec<(i32, String)>>, waiting: RefCell<Vec<String>>, known: RefCell<Vec<i32>>, slaves: RefCell<Vec<PathBuf>>,
-    sleep: Cell<Option<Instant>>, sleep_pick: Cell<u64>, fresh: Cell<bool>, again: Cell<Option<(i32, i32, bool)>>, beat: Cell<u32>, small: Cell<Option<stage::Spot>>,
+    sleep: Cell<Option<Instant>>, sleep_pick: Cell<u64>, sleep_end: Cell<bool>, fresh: Cell<bool>, again: Cell<Option<(i32, i32, bool)>>, beat: Cell<u32>, small: Cell<Option<stage::Spot>>,
     peek: peek::Peek, catching: RefCell<String>, news: update::News, online: online::Online,
     more: more::More, shelf: shelf::Shelf, about: RefCell<String>, page: RefCell<(String, String)>, test: bool, saved: Cell<Instant>, resume: Cell<i64>, offered: Cell<Instant>, hold: Cell<bool>,
-    halo: Halo, subs: subs::Subs,
+    halo: Halo, turn: Turn, subs: subs::Subs, cast: cast::Cast,
 }
 impl App {
     fn ui(&self) -> Main { self.ui.unwrap() }
@@ -131,6 +138,8 @@ impl App {
     }
     fn close_file(self: &Rc<Self>) {
         self.record(false);
+        self.turned();
+        self.cover_with(false);
         self.vlc().stop();
         *self.file.borrow_mut() = None;
         self.drop_subs();
@@ -183,7 +192,11 @@ impl App {
     /// Lit un fichier sans changer la liste.
     fn load(self: &Rc<Self>, p: &Path, mut from: i64) {
         self.record(false);
+        let smooth = self.turned();
+        self.turn.lift.set(smooth.then(|| (Instant::now(), false)));
+        self.cover_with(smooth);
         self.aim.set(None);
+        self.ui().set_cast_left("".into());
         let (ui, p) = (self.ui(), p.to_path_buf());
         let (pos, dur) = self.shelf.lib.read().media.get(&*p.to_string_lossy()).map_or((0, 0), |m| (m.pos, m.dur));
         ui.set_resume("".into());
@@ -195,7 +208,7 @@ impl App {
         let name = self.label(&p);
         let audio = sound(&p);
         let web = net::url(&p.to_string_lossy());
-        stage::show(false);
+        self.blank();
         let (svg, ground) = art::cover(&name, audio);
         ui.set_cover(Image::load_from_svg_data(svg.as_bytes()).unwrap_or_default());
         ui.set_ground(slint::Color::from_argb_encoded(0xff000000 | ground));
@@ -219,7 +232,6 @@ impl App {
         }
         ui.set_peek_pic(Image::default());
         ui.set_has_media(true);
-        ui.set_video_shown(false);
         ui.set_position(0.0);
         self.art.set(false);
         self.over.set(false);
@@ -231,15 +243,16 @@ impl App {
         self.added.borrow_mut().clear(); self.waiting.borrow_mut().clear(); self.slaves.borrow_mut().clear();
         self.fresh.set(true);
         self.again.set(None);
+        *self.file.borrow_mut() = Some(p.clone());
+        let id = self.job.fetch_add(1, SeqCst) + 1;
+        self.cast_new(&p, id, dur, from, self.set.on("autoplay"));
         let ok = alive(&p) && self.vlc().open(&p.to_string_lossy(), from);
         ui.set_failed(!ok);
-        *self.file.borrow_mut() = Some(p.clone());
         self.find_subs(&p);
         self.ends();
         self.show_marks();
         self.refresh();
         if ok && !audio && self.set.on("startFull") && !ui.get_full() && !ui.get_mini() && !ui.get_lib_open() { self.fullscreen() }
-        let id = self.job.fetch_add(1, SeqCst) + 1;
         if audio && ok {
             let (job, weak, name) = (self.job.clone(), self.ui.clone(), self.label(&p));
             std::thread::spawn(move || {
@@ -255,7 +268,8 @@ impl App {
         }
         if audio && ok && !web {
             let (vlc, job, weak) = (self.vlc().clone(), self.job.clone(), self.ui.clone());
-            std::thread::spawn(move || if let Some(v) = vlc.waveform(&p.to_string_lossy(), 512, || job.load(SeqCst) != id) {
+            let calm = self.casting();
+            std::thread::spawn(move || if let Some(v) = { if calm { std::thread::sleep(Duration::from_millis(600)) } vlc.waveform(&p.to_string_lossy(), 512, || job.load(SeqCst) != id) } {      // d'abord la lecture là-bas, la mesure ensuite
                 let _ = weak.upgrade_in_event_loop(move |ui| if job.load(SeqCst) == id { ui.set_levels(ModelRc::new(VecModel::from(v.0))); HERE.with(|h| if let Some(a) = &*h.borrow() { *a.halo.beats.borrow_mut() = v.1 }) });
             });
         }
@@ -440,15 +454,79 @@ impl App {
     }
     fn go(self: &Rc<Self>, d: isize) {
         let l = self.list.borrow().clone();
-        let i = self.file.borrow().as_ref().and_then(|f| l.iter().position(|q| q == f));
+        let here = self.turn.to.borrow().clone().or_else(|| self.file.borrow().clone());
+        let i = here.and_then(|f| l.iter().position(|q| *q == f));
         let n = l.len() as isize;
         if n == 0 { return }
         let to = i.map_or(0, |i| i as isize + d);
         let to = if self.set.on("repeat") { to.rem_euclid(n) } else { to };
-        if (0..n).contains(&to) { self.load(&l[to as usize], 0) }
+        if (0..n).contains(&to) { self.turn_to(&l[to as usize]) }
+    }
+    /// La vidéo s'en va : l'interface couvre d'abord sa place, sinon on voit le bureau à travers.
+    fn blank(&self) {
+        self.ui().set_video_shown(false);
+        stage::pump(6);
+        let ui = self.ui.clone();
+        Timer::single_shot(Duration::from_millis(70), move || if ui.upgrade().is_some_and(|u| !u.get_video_shown()) { stage::show(false) });
+    }
+    /// L'image préparée arrive ou s'en va en fondu.
+    fn cover_with(&self, on: bool) { if self.ui().get_still_on() != on { self.ui().set_still_on(on) } stage::pump(24) }
+    /// Le passage en cours est fini, ou abandonné. Vrai s'il y en avait un.
+    fn turned(&self) -> bool { self.turn.n.set(self.turn.n.get() + 1); *self.turn.to.borrow_mut() = None; self.turn.on.replace(false) }
+    /// Où cette vidéo commencera : le début, sauf si on reprend toujours où l'on s'était arrêté.
+    fn first_at(&self, p: &Path) -> i64 {
+        let (pos, dur) = self.shelf.lib.read().media.get(&*p.to_string_lossy()).map_or((0, 0), |m| (m.pos, m.dur));
+        if pos > 5000 && self.set.on("remember") && (dur == 0 || pos < dur * 97 / 100) && self.set.text("resumeMode") == "always" { pos } else { 0 }
+    }
+    /// D'une vidéo à une autre, sans trou : la nouvelle image arrive en fondu, VLC change de fichier derrière, puis elle s'efface.
+    fn turn_to(self: &Rc<Self>, p: &Path) {
+        let ui = self.ui();
+        let film = |q: &Path| !sound(q) && !net::url(&q.to_string_lossy());
+        let smooth = cfg!(windows) && film(p) && alive(p) && self.file.borrow().as_ref().is_some_and(|f| film(f)) && (ui.get_video_shown() || self.turn.on.get()) && !ui.get_lib_open() && !self.casting();
+        if !smooth { return self.load(p, 0) }
+        if !self.turn.on.replace(true) { self.record(false); self.vlc().pause(true) }
+        let k = self.turn.n.get() + 1;
+        self.turn.n.set(k);
+        *self.turn.to.borrow_mut() = Some(p.into());
+        let at = self.first_at(p);
+        ui.set_still(self.turn.pics.lock().unwrap().get(p).filter(|x| x.0 == at).map_or(Image::default(), |x| Image::from_rgb8(x.1.clone())));
+        self.cover_with(true);
+        ui.set_resume("".into()); ui.set_name(self.label(p).into()); ui.set_position(0.0); ui.set_now(clock(0).into());
+        self.wake();
+        let (a, p) = (self.clone(), p.to_path_buf());
+        self.turn.wait.start(TimerMode::SingleShot, Duration::from_millis(190), move || {
+            let (vlc, weak, p) = (a.vlc(), a.ui.clone(), p.clone());
+            // arrêter VLC peut prendre une seconde : jamais sur le fil de l'interface
+            std::thread::spawn(move || { vlc.stop(); let _ = weak.upgrade_in_event_loop(move |_| HERE.with(|h| if let Some(a) = &*h.borrow() { if a.turn.on.get() && a.turn.n.get() == k { a.load(&p, 0) } })); });
+        });
+    }
+    /// Prépare la première image des deux vidéos d'avant et des deux d'après.
+    fn ready_near(&self) {
+        let id = self.job.load(SeqCst);
+        if self.turn.ready.replace(id) == id || !cfg!(windows) || self.casting() { return }
+        let l = self.list.borrow();
+        let Some(i) = self.file.borrow().as_ref().and_then(|f| l.iter().position(|q| q == f)) else { return };
+        let n = l.len() as isize;
+        let mut want: Vec<(PathBuf, i64)> = vec![];
+        for d in [1, -1, 2, -2, 0] {
+            let to = i as isize + d;
+            let to = if self.set.on("repeat") { to.rem_euclid(n) } else { to };
+            if let Some(p) = usize::try_from(to).ok().and_then(|t| l.get(t)) { if !sound(p) && !net::url(&p.to_string_lossy()) && !want.iter().any(|w| w.0 == *p) { want.push((p.clone(), self.first_at(p))) } }
+        }
+        let (vlc, job, pics) = (self.vlc(), self.job.clone(), self.turn.pics.clone());
+        std::thread::spawn(move || {
+            pics.lock().unwrap().retain(|p, x| want.iter().any(|w| w.0 == *p && w.1 == x.0));
+            for (p, at) in want {
+                if job.load(SeqCst) != id { return }
+                if pics.lock().unwrap().contains_key(&p) { continue }
+                if let Some(i) = vlc.still(&p.to_string_lossy(), at) { pics.lock().unwrap().insert(p, (at, slint::SharedPixelBuffer::clone_from_slice(i.as_raw(), i.width(), i.height()))); }
+            }
+        });
     }
     fn play(self: &Rc<Self>) {
         if self.file.borrow().is_none() { return self.pick() }
+        self.ui().set_cast_left("".into());
+        if self.cast_play() { return }
         match self.vlc().state() { State::Playing => { self.vlc().pause(true); self.sign(2) } State::Paused => { self.vlc().pause(false); self.sign(1) } State::Ended | State::Idle => { self.sign(1); self.over.set(false); self.vlc().stop(); self.vlc().play() } _ => {} }
         self.tick();
     }
@@ -489,6 +567,8 @@ impl App {
             _ => { let (p, b, _) = self.slid.get(); self.slid.set((p, b, side.then(Instant::now))); self.step(if n > 0.0 { 1 } else { -1 }) }
         }
     }
+    /// Molette sur la barre de lecture : cinq secondes par cran, quel que soit le réglage de la molette sur l'image.
+    fn roll(self: &Rc<Self>, px: f32) { self.side.set(true); self.glide(if self.set.on("wheelReverse") { -px } else { px } / 2.0) }
     /// Avance ou recule au fil du geste : un cran de molette vaut dix secondes, un petit mouvement du doigt une seconde.
     fn glide(self: &Rc<Self>, px: f32) {
         let n = self.vlc().length();
@@ -540,26 +620,28 @@ impl App {
         if p.is_absolute() && p.is_file() { self.open(p) } else if let Some(u) = Some(t).filter(|t| t.contains("://")).and_then(net::typed) { self.open(Path::new(&u)) } else { self.say(self.l("Copie d'abord une adresse ou un fichier", "Copy a link or a file first")) }
     }
     fn set_level(self: &Rc<Self>, v: f32) {
-        self.level.set((v.clamp(0.0, self.top()) * 100.0).round() / 100.0);
+        let away = self.casting();
+        if away { self.cast_loud(None, v) } else { self.level.set((v.clamp(0.0, self.top()) * 100.0).round() / 100.0) }
         let ui = self.ui();
-        ui.set_level(self.level.get());
+        if !away { ui.set_level(self.level.get()) }
         ui.set_note("".into());
         ui.set_sign(0);
         ui.set_noted(!ui.get_lib_open());
         let w = self.ui.clone();
         self.note.start(TimerMode::SingleShot, Duration::from_millis(1400), move || { w.unwrap().set_noted(false) });
+        if away { return }
         self.apply_level();
         let v = self.level.get();
         if v > 0.0 { self.set.set("volume", v as f64); self.keep() }
     }
-    fn apply_level(&self) { let v = (self.level.get() * 100.0).round() as i32; self.vlc().volume(v); self.sent.set(v) }
+    fn apply_level(&self) { let v = (self.level.get() * 100.0).round() as i32; self.vlc().volume(if self.casting() { 0 } else { v }); self.sent.set(v) }
     /// Un cran de volume. La molette monte d'un trait jusqu'au maximum, en passant pile par 100 %.
     fn step(self: &Rc<Self>, d: i32) {
-        let was = self.level.get();
+        let was = self.cast_volume().unwrap_or(self.level.get());
         let v = was + d as f32 * self.set.num("volumeStep") as f32 / 100.0;
         self.set_level(if (was < 0.999 && v > 1.0) || (was > 1.001 && v < 1.0) { 1.0 } else { v })
     }
-    fn mute(self: &Rc<Self>) { let v = self.level.get(); if v > 0.0 { self.before.set(v); self.set_level(0.0) } else { self.set_level(self.before.get()) } }
+    fn mute(self: &Rc<Self>) { let v = self.cast_volume().unwrap_or(self.level.get()); if v > 0.0 { self.before.set(v); self.set_level(0.0) } else { self.set_level(self.before.get()) } }
     fn fullscreen(self: &Rc<Self>) {
         let ui = self.ui();
         if ui.get_mini() { self.mini() }
@@ -575,7 +657,7 @@ impl App {
     /// Le halo ne travaille que quand on le voit et que quelque chose bouge.
     fn pulse(self: &Rc<Self>) {
         let ui = self.ui();
-        let seen = ui.get_audio() && ui.get_has_media() && !ui.get_video_shown() && !ui.get_lib_open() && !ui.get_mini() && !ui.window().is_minimized();
+        let seen = !ui.get_cast_on() && ui.get_audio() && ui.get_has_media() && !ui.get_video_shown() && !ui.get_lib_open() && !ui.get_mini() && !ui.window().is_minimized();
         stage::halo(seen);
         let lives = seen && !self.halo.beats.borrow().is_empty() && (ui.get_playing() || self.halo.now.get()[0] > 0.004 || self.halo.now.get()[1] > 0.004);
         if !lives { self.halo.clock.borrow_mut().stop(); return self.halo.timer.stop() }
@@ -597,11 +679,17 @@ impl App {
             if let Some(i) = r.get(((v[0] * 0.45 + v[1] * 0.55) * (pulse::STEPS - 1) as f32).round() as usize) { ui.set_ring(i.clone()) }
         });
     }
+    pub fn sleep_for(&self, v: &str) {
+        let m: u64 = v.parse().unwrap_or(0);
+        self.sleep_end.set(v == "end");
+        self.sleep_pick.set(m);
+        self.sleep.set((m > 0).then(|| Instant::now() + Duration::from_secs(m * 60)))
+    }
     fn tick(self: &Rc<Self>) {
         let ui = self.ui();
         if ui.get_mouse_seen() && self.moved.get().elapsed() > Duration::from_millis(1500) { ui.set_mouse_seen(false) }
         if ui.get_full() && ui.get_bars() && !self.pinned.get() && !ui.get_panel_open() && ui.get_video_shown() && self.awake.get().elapsed() > Duration::from_secs_f64(self.set.num("hideAfter")) && !ui.get_menu_open() && !ui.get_prefs_open() && !self.boxed() { ui.set_bars(false) }
-        if self.sleep.get().is_some_and(|t| t <= Instant::now()) { self.sleep.set(None); self.sleep_pick.set(0); self.vlc().pause(true); self.say(self.l("Minuterie : en pause", "Sleep timer: paused")); self.refresh() }
+        if self.sleep.get().is_some_and(|t| t <= Instant::now()) { self.sleep.set(None); self.sleep_pick.set(0); self.vlc().pause(true); self.say(self.l("Minuterie : en pause", "Sleep timer: paused")); self.refresh(); self.show_prefs() }
         self.beat.set(self.beat.get().wrapping_add(1));
         if ui.get_panel_open() && self.beat.get() % 10 == 0 { self.refresh() }
         if ui.get_mini() {      // les commandes ne sont là que quand la souris est sur la petite fenêtre
@@ -615,7 +703,8 @@ impl App {
         self.shelf_tick();
         self.more_tick();
         self.pulse();
-        if self.file.borrow().is_none() { return }
+        self.cast_tick();
+        if self.file.borrow().is_none() || self.turn.on.get() { return }
         if !ui.get_resume().is_empty() && self.offered.get().elapsed() > Duration::from_secs(12) { ui.set_resume("".into()) }
         let (st, n) = (self.vlc().state(), self.vlc().length());
         let playing = st == State::Playing;
@@ -641,10 +730,18 @@ impl App {
             for (id, ..) in self.vlc().tracks(Kind::Subs) { if !known.contains(&id) { known.push(id); let mut w = self.waiting.borrow_mut(); if !w.is_empty() && id >= 0 { self.added.borrow_mut().push((id, w.remove(0))) } } }
         }
         if st == State::Error { ui.set_failed(true) }
-        let shown = !ui.get_audio() && matches!(st, State::Playing | State::Paused) && self.vlc().shown();
-        if shown != ui.get_video_shown() { stage::show(shown); ui.set_video_shown(shown); if shown { self.shape() } }
+        let shown = !ui.get_cast_on() && !ui.get_audio() && matches!(st, State::Playing | State::Paused) && self.vlc().shown();
+        // la vidéo finie laisse sa place sans que l'écran se vide
+        let after = self.set.text("after");
+        let shown = shown || (st == State::Ended && ui.get_video_shown() && !self.over.get() && ui.get_has_next() && !self.sleep_end.get() && !self.up_waits() && after != "stop" && after != "close");
+        if shown != ui.get_video_shown() { if shown { stage::show(true); ui.set_video_shown(true); self.shape() } else { self.blank() } }
+        if let Some((t, seen)) = self.turn.lift.get() {
+            let there = shown && self.vlc().time() > 0;
+            if (there && seen) || matches!(st, State::Error | State::Ended) || t.elapsed().as_secs() > 8 { self.turn.lift.set(None); self.cover_with(false) } else if there { self.turn.lift.set(Some((t, true))) }
+        }
+        if playing && !ui.get_audio() && !self.fresh.get() && self.vlc().time() > 0 { self.ready_near() }
         if shown && (ui.get_noted() || self.beat.get() % 10 == 0) { self.shape() }
-        sys::awake(playing && shown && self.set.on("keepAwake"));
+        sys::awake(playing && (shown || ui.get_cast_on()) && self.set.on("keepAwake"));
         if n > 0 && matches!(st, State::Playing | State::Paused) {
             // le geste est fini : on se pose exactement où il s'est arrêté, puis VLC reprend la main sur la position
             let still = self.slid.get().2.map_or(Duration::MAX, |w| w.elapsed());
@@ -663,6 +760,7 @@ impl App {
         if ui.get_audio() && playing && !self.art.get() {
             if let Some(p) = self.vlc().artwork() {
                 self.art.set(true);
+                self.cast_cover(&p);
                 let (job, weak, id) = (self.job.clone(), self.ui.clone(), self.job.load(SeqCst));
                 std::thread::spawn(move || if let Some(i) = vlc::picture(&p) {
                     let s = sleeve_of(&i);
@@ -674,7 +772,8 @@ impl App {
         if st == State::Ended && self.fresh.get() && self.vlc().follow() { return }
         if st == State::Ended && !self.over.replace(true) {
             self.record(true);
-            let after = self.set.text("after");
+            if self.up_ended() { return }
+            if self.sleep_end.replace(false) { ui.set_position(1.0); ui.set_now(clock(n).into()); self.say(self.l("Minuterie : fin de la lecture", "Sleep timer: playback ended")); self.refresh(); self.show_prefs(); return self.wake() }
             if after == "close" { return self.quit() }
             if ui.get_has_next() && after != "stop" { self.go(1) } else { ui.set_position(1.0); ui.set_now(clock(n).into()); self.wake() }
         }
@@ -699,6 +798,7 @@ impl App {
     fn quit(&self) {
         self.more.work.cancel();
         self.record(false);
+        self.cast_bye();
         self.shelf.lib.save();
         let ui = self.ui();
         let w = ui.window();
@@ -744,9 +844,9 @@ fn main() {
     let app = Rc::new(App { ui: ui.as_weak(), engine: Default::default(), loading: Cell::new(None), quiet, window: Cell::new(None), file: Default::default(), list: Default::default(), job: Default::default(), level: Cell::new(level), before: Cell::new(level), sent: Cell::new(-1),
         awake: Cell::new(Instant::now()), art: Cell::new(false), over: Cell::new(false), slid: Default::default(), side: Default::default(), slide: Timer::default(), aim: Default::default(), hops: Default::default(), moved: Cell::new(Instant::now()), pinned: Default::default(), mini_ratio: Default::default(), mini_area: Default::default(), note: Timer::default(), save: Timer::default(), restyle: Timer::default(),
         fr: Cell::new(true), set, rows: Default::default(), unfolded: Default::default(), eq_names: Default::default(), lengths: Default::default(), busy: Default::default(), shuffled: Default::default(),
-        added: Default::default(), waiting: Default::default(), known: Default::default(), slaves: Default::default(), sleep: Cell::new(None), sleep_pick: Cell::new(0), fresh: Cell::new(false), again: Cell::new(None), beat: Cell::new(0), small: Cell::new(None),
+        added: Default::default(), waiting: Default::default(), known: Default::default(), slaves: Default::default(), sleep: Cell::new(None), sleep_pick: Cell::new(0), sleep_end: Cell::new(false), fresh: Cell::new(false), again: Cell::new(None), beat: Cell::new(0), small: Cell::new(None),
         peek: Default::default(), catching: Default::default(), news: Default::default(), online: Default::default(),
-        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false), halo: Default::default(), subs: Default::default() });
+        more: Default::default(), shelf: shelf::Shelf::new(tell), about: Default::default(), page: Default::default(), test: has("--top"), saved: Cell::new(Instant::now()), resume: Cell::new(0), offered: Cell::new(Instant::now()), hold: Cell::new(false), halo: Default::default(), turn: Default::default(), subs: Default::default(), cast: Default::default() });
     HERE.with(|h| *h.borrow_mut() = Some(app.clone()));
     ui.set_level(level);
     app.dress();
@@ -768,9 +868,11 @@ fn main() {
         on_open() |a: &Rc<App>| a.library_here();
         on_resumed(y) |a: &Rc<App>| a.resumed(y);
         on_mute() |a: &Rc<App>| a.mute();
+        on_cast_act(k, id, v) |a: &Rc<App>| a.cast_act(&k, &id, v);
         on_fullscreen() |a: &Rc<App>| a.fullscreen();
         on_woke(edge) |a: &Rc<App>| a.moved(edge);
         on_wheel(x, y) |a: &Rc<App>| a.wheel(x, y);
+        on_roll(px) |a: &Rc<App>| a.roll(px);
         on_seek(v) |a: &Rc<App>| a.seek((v as f64 * a.vlc().length() as f64) as i64);
         on_hover(v) |a: &Rc<App>| a.peek_at(v);
         on_set_level(v) |a: &Rc<App>| a.set_level(if (v - 1.0f32).abs() < 0.08 { 1.0 } else { v });
@@ -824,8 +926,8 @@ fn main() {
                 app.grips();
                 match &file { Some(f) if Path::new(f).is_dir() => app.dropped(Path::new(f)), Some(f) => app.open(Path::new(f)), None => { app.library(true); if app.shelf.lib.new && !app.set.on("onboarded") { app.hello() } } }
                 stage::arrive(5);
-                if updated { app.toast(&format!("{} {}", app.l("RLC est à jour : version", "RLC is up to date: version"), env!("CARGO_PKG_VERSION"))) }
-                if fell { app.toast(app.l("RLC s'est fermé tout seul la dernière fois. Le rapport est dans Réglages, Général.", "RLC closed unexpectedly last time. The report is in Settings, General.")) }
+                if updated { app.arrived() }
+                if fell { app.toast(app.l("RLC s'est fermé tout seul la dernière fois. Le rapport est dans Réglages, À propos, Avancé.", "RLC closed unexpectedly last time. The report is in Settings, About, Advanced.")) }
                 match std::env::var("RLC_CRASH").as_deref() { Ok("rust") => panic!("essai"), Ok("natif") => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) }, _ => {} }      // pour vérifier la trace
             }
             app.tick();

@@ -76,8 +76,9 @@ impl App {
             "playback" => {
                 let left = self.sleep.get().map_or(0, |t| t.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60));
                 let mut all = s(&[("0", self.l("Désactivée", "Off"))]);
-                for m in ["15", "30", "60"] { all.push((m.into(), if self.sleep_pick.get().to_string() == m { format!("{left} {}", self.l("min restantes", "min left")) } else { format!("{m} minutes") })) }
-                self.choice(&mut o, "sleep", self.l("Minuterie de veille", "Sleep timer"), &self.sleep_pick.get().to_string(), &all);
+                for m in ["15", "30", "45", "60"] { all.push((m.into(), if self.sleep_pick.get().to_string() == m { format!("{left} {}", self.l("min restantes", "min left")) } else { format!("{m} minutes") })) }
+                all.push(("end".into(), self.l("À la fin de la vidéo", "When the video ends").into()));
+                self.choice(&mut o, "sleep", self.l("Minuterie de sommeil", "Sleep timer"), &if self.sleep_end.get() { "end".to_string() } else { self.sleep_pick.get().to_string() }, &all);
                 o.push(self.slider("speed", self.l("Vitesse", "Speed"), format!("{}x", set.num("speed"))));
             }
             "vset" => {
@@ -213,8 +214,8 @@ impl App {
             ("line", "device") => { self.set.set("device", value); self.vlc().device(value); self.keep() }
             ("title", "addsubs") => { self.ui().set_online(false); self.add_subs() }
             ("button", "picreset") => { self.set.clear(&["hue", "bri", "con", "sat", "gam"]); self.apply("hue") }
-            ("button", "prefs") => return self.prefs(match k { Kind::Video => "video", Kind::Audio => "audio", Kind::Subs => "subs" }),
-            ("item", _) => { let p = id.parse().ok().and_then(|i: usize| self.list.borrow().get(i).cloned()); if let Some(p) = p { self.load(&p, 0) } }
+            ("button", "prefs") => return self.prefs(match k { Kind::Video => "playback", Kind::Audio => "audio", Kind::Subs => "subs" }),
+            ("item", _) => { let p = id.parse().ok().and_then(|i: usize| self.list.borrow().get(i).cloned()); if let Some(p) = p { self.turn_to(&p) } }
             ("move", _) => { let mut l = self.list.borrow_mut(); let (a, b) = (id.parse().unwrap_or(0), (at as usize).min(l.len().saturating_sub(1))); if a < l.len() { let p = l.remove(a); l.insert(b, p) } drop(l); self.ends() }
             ("remove", "item") | ("queue", "remove") => {
                 let mut l = self.list.borrow_mut();
@@ -237,7 +238,7 @@ impl App {
     }
     pub fn pick_option(self: &Rc<Self>, id: &str, v: &str) {
         match id {
-            "sleep" => { let m: u64 = v.parse().unwrap_or(0); self.sleep_pick.set(m); self.sleep.set((m > 0).then(|| std::time::Instant::now() + std::time::Duration::from_secs(m * 60))) }
+            "sleep" => self.sleep_for(v),
             "stereo" => { self.set.set(id, v.parse().unwrap_or(1.0)); self.apply(id) }
             "eq" => {
                 if v != "Custom" {

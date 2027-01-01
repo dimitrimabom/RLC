@@ -1,14 +1,23 @@
 //! Réglages : chaque page est une liste de lignes. N'y figurent que des réglages que RLC applique vraiment.
-use crate::{panel, pylon, shelf::icon, store, App, Entry, Ico, Row, Side, T};
+use crate::{panel, shelf::icon, store, App, Entry, Ico, Row, Side, T};
 use slint::{Color, ComponentHandle, Model, ModelRc};
 use std::rc::Rc;
 
 pub const ACCENTS: [u32; 10] = [0x38BDF8, 0xD37918, 0xE15032, 0xC49E23, 0x19A234, 0x18AAD3, 0x185DD3, 0x8E42FF, 0xF052B3, 0xAFAFAF];
-const PAGES: [(&str, &str, &str, &str); 9] = [("general", "Général", "General", "preferences"), ("interface", "Interface", "Interface", "interface"), ("privacy", "Confidentialité", "Privacy", "privacy"), ("controls", "Commandes", "Controls", "hotkeys"),
-    ("playback", "Lecture", "Playback", "playback"), ("video", "Vidéo", "Video", "video"), ("audio", "Audio", "Audio", "audio"), ("subs", "Sous-titres", "Subtitles", "subtitles"), ("library", "Bibliothèque", "Library", "folder")];
+const PAGES: [(&str, &str, &str, &str); 10] = [("general", "Général", "General", "preferences"), ("interface", "Interface", "Interface", "interface"), ("privacy", "Confidentialité", "Privacy", "privacy"), ("controls", "Commandes", "Controls", "hotkeys"),
+    ("playback", "Lecture", "Playback", "playback"), ("audio", "Audio", "Audio", "audio"), ("subs", "Sous-titres", "Subtitles", "subtitles"), ("library", "Bibliothèque", "Library", "folder"), ("about", "À propos", "About", "rlc"), ("deep", "Avancé", "Advanced", "")];
 pub const LANGS: [(&str, &str, &str, &str); 9] = [("", "Celle du fichier", "The file's own", ""), ("fr", "Français", "French", "fre,fra,fr"), ("en", "Anglais", "English", "eng,en"), ("es", "Espagnol", "Spanish", "spa,es"), ("de", "Allemand", "German", "ger,deu,de"), ("it", "Italien", "Italian", "ita,it"), ("pt", "Portugais", "Portuguese", "por,pt"), ("ja", "Japonais", "Japanese", "jpn,ja"), ("ar", "Arabe", "Arabic", "ara,ar")];
 /// Ce que VLC ne lit qu'à son démarrage.
 const ENGINE: [&str; 4] = ["sameVol", "hwdec", "deint", "audLang"];
+/// La couleur du thème, foncée jusqu'à se lire sur du blanc.
+fn ink(c: u32) -> u32 {
+    if c == 0x38BDF8 { return 0x0B78AD }
+    let part = |n: u32| (c >> n & 255) as f32;
+    let lum = |k: f32| [(16, 0.2126), (8, 0.7152), (0, 0.0722)].iter().map(|(n, w)| (part(*n) * k / 255.0).powf(2.2) * w).sum::<f32>();
+    let mut k = 1.0;
+    while lum(k) > 0.16 { k -= 0.02 }
+    [16, 8, 0].iter().fold(0, |a, n| a | ((part(*n) * k) as u32) << n)
+}
 fn row(kind: &str, id: &str, text: &str) -> Row { Row { kind: kind.into(), id: id.into(), text: text.into(), ..Default::default() } }
 
 impl App {
@@ -23,7 +32,11 @@ impl App {
         let c = u32::from_str_radix(&a[1..], 16).unwrap_or(0x38BDF8);
         let shade = |k: f32| Color::from_rgb_u8(((c >> 16 & 255) as f32 * k) as u8, ((c >> 8 & 255) as f32 * k) as u8, ((c & 255) as f32 * k) as u8);
         t.set_accent(shade(1.0));
-        t.set_accent_dim(shade(0.37));
+        t.set_deep(shade(0.37));
+        t.set_pale({ let p = |n: u32| (255.0 - (255 - (c >> n & 255)) as f32 * 0.3) as u8; Color::from_rgb_u8(p(16), p(8), p(0)) });
+        let k = ink(c);
+        t.set_dark_ink(Color::from_argb_encoded(0xff000000 | k));
+        t.set_clear(self.clear());
         t.set_accent_mid(shade(0.8125));
         let light = 0.299 * (c >> 16 & 255) as f32 + 0.587 * (c >> 8 & 255) as f32 + 0.114 * (c & 255) as f32;
         t.set_on_accent(if light > 105.0 { Color::from_rgb_u8(0x15, 0x15, 0x15) } else { Color::from_rgb_u8(255, 255, 255) });
@@ -34,6 +47,12 @@ impl App {
         self.show_shelf();
         self.show_prefs();
     }
+    /// Le thème clair est-il demandé ? Sombre tant que rien n'est choisi.
+    pub fn clear(&self) -> bool { match self.set.text("theme").as_str() { "light" => true, "system" => crate::sys::light(), _ => false } }
+    /// Le thème a changé dans Windows : RLC suit, s'il doit le suivre.
+    pub fn theme_tick(self: &Rc<Self>) { if self.set.text("theme") == "system" && self.ui().global::<T>().get_clear() != self.clear() { self.dress() } }
+    /// Couleur des icônes et des textes colorés, lisible sur le fond du moment.
+    pub fn tint(&self) -> String { let a = self.accent(); if self.ui().global::<T>().get_light() { format!("#{:06X}", ink(u32::from_str_radix(&a[1..], 16).unwrap_or(0x38BDF8))) } else { a } }
     pub fn prefs(self: &Rc<Self>, page: &str) {
         let ui = self.ui();
         if ui.get_mini() { self.mini() }
@@ -59,6 +78,7 @@ impl App {
             "after" => l(&[("", "Lire le suivant", "Play the next one"), ("stop", "S'arrêter", "Stop"), ("close", "Quitter RLC", "Quit RLC")]),
             "hwdec" => l(&[("", "Automatique", "Automatic"), ("d3d11va", "Direct3D 11", "Direct3D 11"), ("dxva2", "DirectX (DXVA 2)", "DirectX (DXVA 2)"), ("none", "Désactivé", "Off")]),
             "deint" => l(&[("", "Automatique", "Automatic"), ("1", "Toujours", "Always"), ("0", "Jamais", "Never")]),
+            "sleep" => l(&[("0", "Jamais", "Never"), ("15", "15 minutes", "15 minutes"), ("30", "30 minutes", "30 minutes"), ("45", "45 minutes", "45 minutes"), ("60", "1 heure", "1 hour"), ("end", "À la fin de la vidéo", "When the video ends")]),
             "startVol" => l(&[("", "Le dernier utilisé", "The last one used"), ("25", "25 %", "25 %"), ("50", "50 %", "50 %"), ("75", "75 %", "75 %"), ("100", "100 %", "100 %")]),
             "volMax" => l(&[("", "200 %", "200 %"), ("150", "150 %", "150 %"), ("100", "100 % (sans amplifier)", "100 % (no boost)")]),
             "stereo" => l(&[("1", "Stéréo", "Stereo"), ("7", "Mono", "Mono"), ("3", "Gauche", "Left"), ("4", "Droite", "Right"), ("2", "Stéréo inversée", "Reverse stereo")]),
@@ -69,7 +89,7 @@ impl App {
             _ => vec![],
         }
     }
-    fn now(&self, id: &str) -> String { match id { "stereo" => self.set.get(id).unwrap_or(1.0).to_string(), "resumeMode" => { let v = self.set.text(id); if v.is_empty() { "ask".into() } else { v } } _ => self.set.text(id) } }
+    fn now(&self, id: &str) -> String { match id { "sleep" => if self.sleep_end.get() { "end".into() } else { self.sleep_pick.get().to_string() }, "stereo" => self.set.get(id).unwrap_or(1.0).to_string(), "resumeMode" => { let v = self.set.text(id); if v.is_empty() { "ask".into() } else { v } } _ => self.set.text(id) } }
     fn page_rows(&self, page: &str) -> Vec<Row> {
         let s = &self.set;
         let head = |f: &'static str, e: &'static str| row("head", "", self.l(f, e));
@@ -80,20 +100,20 @@ impl App {
         let note = |f: &'static str, e: &'static str| row("note", "", self.l(f, e));
         match page {
             "general" => {
-                let mut l = vec![head("Apparence", "Appearance"), pick("language", "Langue", "Language"), row("accents", "", self.l("Couleur du thème", "Accent color")),
-                    head("Démarrage", "Startup"), flip("rememberWindow", "Retrouver la taille de la fenêtre", "Remember the window size"), flip("startFull", "Ouvrir les vidéos en plein écran", "Open videos in full screen"), flip("onTop", "Garder RLC devant les autres fenêtres", "Keep RLC on top of other windows")];
-                if pylon::there() { l.extend([head("Pylon", "Pylon"), note("Dossiers, positions, playlists, signets et réglages. Rien n'est changé dans Pylon.", "Folders, positions, playlists, bookmarks and settings. Nothing is changed in Pylon."), row("gap", "", ""), button("import", "Reprendre mes données de Pylon", "Take over my Pylon data")]) }
-                l.extend([row("gap", "", ""), button("hello", "Revoir l'écran de bienvenue", "Show the welcome screen again")]);
-                l.extend([head("Mises à jour", "Updates"), flip("updates", "Regarder sur GitHub au démarrage", "Check GitHub at startup"), button("look", "Rechercher une mise à jour", "Check for updates")]);
-                if let Some(f) = &*self.news.found.borrow() { l.extend([row("note", "", &format!("RLC {} {}", f.v, self.l("est disponible", "is available"))), button("update", "Mettre à jour", "Update")]) }
-                l.extend([head("À propos", "About"), row("note", "", &format!("RLC {}, {}", env!("CARGO_PKG_VERSION"), self.l("lecture assurée par VLC (libVLC 3)", "playback by VLC (libVLC 3)"))), note("Le moteur vient de VideoLAN. Licences : dossier « licenses » de RLC.", "The engine comes from VideoLAN. Licenses: RLC's “licenses” folder.")]);
-                if crate::crash::report().exists() { l.extend([head("Dernier plantage", "Last crash"), note("Le rapport reste sur cet ordinateur. Joins-le si tu signales un problème.", "The report stays on this computer. Attach it when you report a problem."), row("gap", "", ""), button("crash", "Ouvrir le rapport", "Open the report")]) }
-                l
+                vec![head("Apparence", "Appearance"), Row { labels: match s.text("theme").as_str() { "system" => 0, "light" => 2, _ => 1 }, ..row("theme", "theme", self.l("Thème", "Theme")) }, row("accents", "", self.l("Couleur du thème", "Accent color")), pick("language", "Langue", "Language"),
+                    head("Démarrage", "Startup"), flip("rememberWindow", "Retrouver la taille de la fenêtre", "Remember the window size"), flip("startFull", "Ouvrir les vidéos en plein écran", "Open videos in full screen"), flip("onTop", "Garder RLC devant les autres fenêtres", "Keep RLC on top of other windows")]
+            }
+            "about" => {
+                let busy = self.upping();
+                vec![Row { value: self.l("Lecteur de vidéos et de musiques", "Video and music player").into(), ..row("about", "", &format!("RLC {}", env!("CARGO_PKG_VERSION"))) },
+                    head("Mise à jour", "Update"), Row { on: busy.is_some(), value: busy.clone().unwrap_or_default().into(), ..row("up", "", if busy.is_some() { self.l("Mise à jour en cours", "Updating") } else { self.l("Mettre à jour RLC", "Update RLC") }) },
+                    flip("updates", "Me prévenir quand une nouvelle version sort", "Tell me when a new version is out"),
+                    head("Licences", "Licenses"), note("Lecture assurée par VLC (libVLC 3), de VideoLAN. Textes dans le dossier « licenses » de RLC.", "Playback by VLC (libVLC 3), from VideoLAN. Texts in RLC's “licenses” folder.")]
             }
             "interface" => vec![head("Lecteur", "Player"), slide("hideAfter", "Masquer les barres en plein écran après", "Hide the bars in full screen after", " s"), flip("titleFile", "Afficher le nom du fichier en haut", "Show the file name at the top")],
             "privacy" => vec![head("Historique", "History"), flip("history", "Garder la liste des fichiers lus", "Keep a list of played files"), flip("remember", "Retenir où j'en suis dans chaque fichier", "Remember my position in each file"), row("gap", "", ""), button("forget", "Effacer l'historique et les positions", "Clear history and positions")],
             "controls" => {
-                let mut l = vec![head("Souris", "Mouse"), pick("clickAction", "Clic sur l'image", "Click on the picture"), pick("doubleAction", "Double-clic sur l'image", "Double click on the picture"), pick("wheelAction", "Molette", "Wheel"), pick("hwheelAction", "Défilement gauche-droite", "Horizontal scroll"), flip("wheelReverse", "Inverser la molette", "Reverse the wheel"),
+                let mut l = vec![head("Souris", "Mouse"), pick("clickAction", "Clic sur l'image", "Click on the picture"), pick("doubleAction", "Double-clic sur l'image", "Double click on the picture"), pick("wheelAction", "Molette", "Wheel"), pick("hwheelAction", "Défilement gauche-droite", "Horizontal scroll"),
                     head("Sauts et volume", "Jumps and volume"), slide("skip1", "Saut court", "Short jump", " s"), slide("skip2", "Saut moyen", "Medium jump", " s"), slide("skip3", "Saut long", "Long jump", " s"), slide("skip4", "Saut très long", "Very long jump", " s"), slide("volumeStep", "Pas du volume", "Volume step", " %"), head("Clavier", "Keyboard")];
                 l.push(note("Clique sur une touche, puis appuie sur celle que tu veux. Échap annule.", "Click a key, then press the one you want. Esc cancels."));
                 let now = self.catching.borrow().clone();
@@ -102,10 +122,13 @@ impl App {
                 l
             }
             "playback" => vec![head("Ouverture", "Opening"), pick("resumeMode", "Reprendre où je me suis arrêté", "Continue where I left off"), flip("autoplay", "Lancer la lecture dès l'ouverture", "Start playing as soon as a file opens"), slide("defSpeed", "Vitesse au départ", "Default speed", "x"),
-                head("Enchaînement", "Order"), pick("after", "À la fin d'un fichier", "When a file ends"), flip("repeat", "Répéter la liste", "Repeat the list"), flip("keepAwake", "Empêcher la mise en veille pendant une vidéo", "Keep the screen on during a video")],
-            "video" => vec![head("Décodage", "Decoding"), pick("hwdec", "Accélération par la carte graphique", "Hardware acceleration"), pick("deint", "Désentrelacer", "Deinterlace"),
-                head("Couleurs", "Colors"), slide("hue", "Teinte", "Hue", "°"), slide("bri", "Luminosité", "Brightness", ""), slide("con", "Contraste", "Contrast", ""), slide("sat", "Saturation", "Saturation", ""), slide("gam", "Gamma", "Gamma", ""), row("gap", "", ""), button("picreset", "Remettre l'image d'origine", "Reset the picture")],
-            "audio" => vec![head("Volume", "Volume"), pick("startVol", "Volume au démarrage", "Volume at startup"), pick("volMax", "Volume maximum", "Maximum volume"), flip("sameVol", "Même volume d'un fichier à l'autre", "Same volume from one file to the next"), head("Son", "Sound"), pick("audLang", "Langue préférée", "Preferred language"), pick("stereo", "Mode stéréo", "Stereo mode"), pick("eq", "Égaliseur", "Equalizer")],
+                head("Enchaînement", "Order"), pick("after", "À la fin d'un fichier", "When a file ends"), flip("repeat", "Répéter la liste", "Repeat the list"), flip("keepAwake", "Empêcher la mise en veille pendant une vidéo", "Keep the screen on during a video"),
+                head("Sommeil", "Sleep"), pick("sleep", "Minuterie de sommeil", "Sleep timer"), note("À l'heure dite, la lecture s'arrête et ta place est gardée.", "When time is up, playback stops and your place is kept.")],
+            "deep" => vec![note("Tu n'as normalement rien à changer ici.", "You normally have nothing to change here."), head("Image", "Picture"), pick("hwdec", "Accélération par la carte graphique", "Hardware acceleration"), pick("deint", "Désentrelacer", "Deinterlace"),
+                slide("hue", "Teinte", "Hue", "°"), slide("bri", "Luminosité", "Brightness", ""), slide("con", "Contraste", "Contrast", ""), slide("sat", "Saturation", "Saturation", ""), slide("gam", "Gamma", "Gamma", ""), 
+                head("Son et souris", "Sound and mouse"), pick("stereo", "Mode stéréo", "Stereo mode"), pick("volMax", "Volume maximum", "Maximum volume"), flip("wheelReverse", "Inverser la molette", "Reverse the wheel"),
+                head("Dépannage", "Troubleshooting"), Row { on: crate::crash::report().exists(), ..row("repair", "", "") }],
+            "audio" => vec![head("Volume", "Volume"), pick("startVol", "Volume au démarrage", "Volume at startup"), flip("sameVol", "Même volume d'un fichier à l'autre", "Same volume from one file to the next"), head("Son", "Sound"), pick("audLang", "Langue préférée", "Preferred language"), pick("eq", "Égaliseur", "Equalizer")],
             "subs" => {
                 let mut l = vec![head("Chargement", "Loading"), flip("subsOn", "Charger les sous-titres posés à côté de la vidéo", "Load subtitles found next to the video"), flip("subBar", "Montrer les sous-titres dans la barre de lecture", "Show the subtitles in the seek bar"), pick("subLang", "Langue préférée", "Preferred language"),
                 head("Apparence", "Appearance"), pick("subFont", "Police", "Font"), pick("subColor", "Couleur du texte", "Text color"), slide("subSize", "Taille", "Size", " %"), slide("subOutline", "Contour", "Outline", " px"), slide("subOffset", "Position verticale", "Vertical position", " px"), slide("subBg", "Opacité du fond", "Background opacity", " %"), flip("subBold", "Gras", "Bold")];
@@ -134,17 +157,19 @@ impl App {
         if !ui.get_prefs_open() { return }
         let (page, find) = self.page.borrow().clone();
         let mut side = vec![];
-        for (i, (id, f, e, ic)) in PAGES.iter().enumerate() {
+        for (i, (id, f, e, ic)) in PAGES.iter().enumerate().filter(|p| p.1.0 != "deep") {
+            if *id == "about" { side.push(Side::default()) }
             if i == 0 || i == 4 { side.push(Side { text: self.l(if i == 0 { "Application" } else { "Médias" }, if i == 0 { "App" } else { "Media" }).into(), ..Default::default() }) }
-            side.push(Side { id: (*id).into(), text: self.l(f, e).into(), icon: icon(ic, &self.accent()), on: find.is_empty() && *id == page, tint: true });
+            side.push(Side { id: (*id).into(), text: self.l(f, e).into(), icon: icon(ic, &self.tint()), on: find.is_empty() && (*id == page || *id == "about" && page == "deep"), tint: true });
         }
         ui.set_pages(side.as_slice().into());
         let rows = if find.is_empty() { self.page_rows(&page) } else {
             let mut l = vec![];
-            for p in PAGES { let m: Vec<Row> = self.page_rows(p.0).into_iter().filter(|r| !matches!(r.kind.as_str(), "head" | "gap" | "note") && r.text.to_lowercase().contains(&find)).collect(); if !m.is_empty() { l.push(row("head", "", self.l(p.1, p.2))); l.extend(m) } }
+            for p in PAGES { let m: Vec<Row> = self.page_rows(p.0).into_iter().filter(|r| !matches!(r.kind.as_str(), "head" | "gap" | "note" | "about" | "up" | "repair") && r.text.to_lowercase().contains(&find)).collect(); if !m.is_empty() { l.push(row("head", "", self.l(p.1, p.2))); l.extend(m) } }
             if l.is_empty() { l.push(row("head", "", self.l("Aucun résultat", "No results"))) }
             l
         };
+        ui.set_prefs_deep(find.is_empty() && page == "deep");
         ui.set_prefs_title(if find.is_empty() { PAGES.iter().find(|p| p.0 == page).map_or("", |p| self.l(p.1, p.2)) } else { self.l("Recherche", "Search") }.into());
         // sur place si la page est la même : un curseur tenu n'est pas remplacé
         let old = ui.get_prefs();
@@ -157,7 +182,7 @@ impl App {
     }
     pub fn pref_pick(self: &Rc<Self>, s: &str) {
         let (id, v) = s.split_once('=').unwrap_or((s, ""));
-        if id == "eq" || id == "stereo" { self.pick_option(id, v) } else { self.set.set(id, v); self.effect(id) }
+        if id == "sleep" { self.sleep_for(v) } else if id == "eq" || id == "stereo" { self.pick_option(id, v) } else { self.set.set(id, v); self.effect(id) }
         self.show_prefs()
     }
     pub fn pref(self: &Rc<Self>, kind: &str, id: &str, at: f32) {
@@ -167,9 +192,9 @@ impl App {
             ("reset", _) => { self.set.set(id, store::range(id).3); self.effect(id) }
             ("accent", _) => { self.set.set("accent", format!("#{:06X}", ACCENTS[(at as usize).min(9)])); self.dress(); self.keep() }
             ("folder", _) => { self.shelf.lib.remove_folder(id); self.shelf.lib.save(); self.show_shelf() }
+            ("theme", _) => { self.set.set("theme", ["system", "dark", "light"][(at as usize).min(2)]); self.dress(); self.keep() }
             (_, "addFolder") => { self.add_folder(); }
             (_, "rescan") => { self.shelf.lib.scan(self.vlc()); self.toast(self.l("Actualisation lancée", "Refreshing")) }
-            (_, "import") => self.import(),
             ("key", _) => { let same = *self.catching.borrow() == id; *self.catching.borrow_mut() = if same { String::new() } else { id.into() }; self.ui().invoke_refocus() }
             ("unkey", _) => { self.catching.borrow_mut().clear(); self.set.set(&format!("key:{id}"), "none"); self.keep() }
             (_, "keysreset") => self.keys_reset(),
@@ -178,7 +203,6 @@ impl App {
             (_, "osSite") => crate::net::browse("https://www.opensubtitles.com/"),
             (_, "look") => self.look(true),
             (_, "crash") => crate::net::browse(&crate::crash::report().to_string_lossy()),
-            (_, "update") => return self.offer(),
             (_, "hello") => return self.hello(),
             (_, "forget") => { self.shelf.lib.forget(); self.shelf.lib.save(); self.show_shelf(); self.toast(self.l("Historique effacé", "History cleared")) }
             (_, "picreset") => { self.set.clear(&["hue", "bri", "con", "sat", "gam"]); self.apply("hue") }

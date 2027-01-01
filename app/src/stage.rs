@@ -135,6 +135,10 @@ pub fn wake() { let w = h(&UI); unsafe { if IsIconic(w).as_bool() { let _ = Send
 /// Agrandit la fenêtre, ou lui rend sa taille.
 pub fn zoom() { let s = spot(); glide(Spot { big: !s.big, ..s }, false) }
 
+/// Redemande `n` dessins de suite : pendant un fondu, Windows en perd, et l'interface resterait figée jusqu'au prochain geste.
+pub fn pump(n: usize) {
+    std::thread::spawn(move || for _ in 0..n { std::thread::sleep(std::time::Duration::from_millis(16)); unsafe { let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(h(&UI)), None, false); } });
+}
 fn paint() { use windows::Win32::Graphics::Gdi::*; unsafe { let _ = RedrawWindow(Some(h(&UI)), None, None, RDW_INVALIDATE | RDW_UPDATENOW); } }
 fn arrange(at: RECT, cmd: SHOW_WINDOW_CMD) {
     let i = monitor(&at);

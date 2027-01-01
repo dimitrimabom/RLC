@@ -12,6 +12,11 @@ pub const SEP: char = '/';
 fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default() }
 pub fn data(name: &str) -> PathBuf { std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".local/share")).join(name.to_lowercase()) }
 pub fn french() -> bool { ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).is_some_and(|v| v.starts_with("fr")) }
+/// Le bureau est-il clair ? Lu une fois : la question passe par un programme à part.
+pub fn light() -> bool {
+    static L: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *L.get_or_init(|| Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "color-scheme"]).output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).contains("dark")))
+}
 /// Travail de fond : ce fil, et ceux que VLC ouvre depuis lui, passent après tout le reste.
 pub fn gentle() { unsafe { libc::setpriority(libc::PRIO_PROCESS as _, 0, 10); } }
 /// Les fichiers cachés commencent par un point : c'est vu ailleurs.

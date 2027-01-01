@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 macro_rules! icons { ($($n:literal)*) => { fn source(n: &str) -> &'static str { match n { $($n => include_str!(concat!("../ui/icons/", $n, ".svg")),)* _ => "" } } } }
-icons!("add" "arrow_right_duo" "audio" "audio_duo" "bookmarks_duo" "chapters_duo" "check_selected_duo" "edit" "folder" "folder_active" "folder_duo" "favorite" "favorite_active" "favorite_duo" "fullscreen" "grid" "home" "home_active" "hotkeys" "info_duo" "interface" "list" "music" "new_folder_duo" "pip"
+icons!("rlc" "add" "tv" "phone" "send" "arrow_right_duo" "audio" "audio_duo" "bookmarks_duo" "chapters_duo" "check_selected_duo" "edit" "folder" "folder_active" "folder_duo" "favorite" "favorite_active" "favorite_duo" "fullscreen" "grid" "home" "home_active" "hotkeys" "info_duo" "interface" "list" "music" "new_folder_duo" "pip"
     "playback" "playback_duo" "playback_selected_duo" "playlist" "playlist_active" "playlist_duo" "preferences" "privacy" "queue_duo" "quit_duo" "recent" "recent_duo" "refresh_duo" "remove" "settings_duo" "shuffle_right_duo" "sidebar_active" "songs" "songs_active" "stop_duo" "streaming" "streaming_active" "streaming_duo" "swap_duo" "subtitles" "subtitles_duo" "video" "video_duo" "videos" "videos_active");
 /// Icône à la couleur du thème.
 pub fn icon(n: &str, accent: &str) -> Image { Image::load_from_svg_data(source(n).replace("#38BDF8", accent).as_bytes()).unwrap_or_default() }
@@ -140,7 +140,7 @@ impl App {
         [both(&format!("{} {}", if i.kind == "audio" { self.l("Musique", "Music") } else { self.l("Vidéo", "Video") }, f[1]), &f[0]), f[2].clone()]
     }
     fn view<R>(&self, f: impl FnOnce(View) -> R) -> R { let d = self.shelf.lib.read(); let s = self.set.text("libSort"); f(View { d: &d, fr: self.fr.get(), sort: if s.is_empty() { "title" } else { &s } }) }
-    fn ico(&self, n: &str) -> Image { icon(n, &self.accent()) }
+    fn ico(&self, n: &str) -> Image { icon(n, &self.tint()) }
     fn one(&self, id: &str, fr: &'static str, en: &'static str, ic: &str) -> Entry { Entry { tint: !ic.ends_with("_duo") && ic != "sidebar_active", ..entry(id, self.l(fr, en), if ic.is_empty() { Image::default() } else { self.ico(ic) }) } }
 
     // --- navigation ---
@@ -327,7 +327,6 @@ impl App {
             if s.lib.new && pylon::there() {
                 // au premier lancement, la reprise est silencieuse
                 self.import();
-                ui.set_toast("".into());
             } else { s.lib.scan(self.vlc()) }
         }
         s.lib.busy.store(ui.get_playing() && !ui.get_audio() && (cfg!(not(windows)) || !ui.get_lib_open()), SeqCst);
@@ -335,20 +334,18 @@ impl App {
         if self.seen() && beat % 7 == 0 && s.stamp.get() != s.lib.stamp.load(SeqCst) { self.show_shelf() }
         if beat % 100 == 0 { s.lib.save() }
         self.news_tick(beat);
+        if beat % 20 == 0 { self.theme_tick() }
         self.online_tick();
         if stage::hit() { self.library(false) }
         self.card()
     }
     pub fn toast(&self, t: &str) { let ui = self.ui(); ui.set_toast(t.into()); let w = self.ui.clone(); self.shelf.toast.start(TimerMode::SingleShot, Duration::from_millis(3500), move || w.unwrap().set_toast("".into())) }
     pub fn import(self: &Rc<Self>) {
-        let n = pylon::import(&self.shelf.lib, &self.set);
+        pylon::import(&self.shelf.lib, &self.set);
         self.shelf.lib.edit(|_| ());
         self.shelf.lib.save();
         self.set.save();
         self.dress();
-        let mut l = vec![];
-        for (n, one, many) in [(n.0, self.l("dossier", "folder"), self.l("dossiers", "folders")), (n.1, self.l("fichier", "file"), self.l("fichiers", "files")), (n.2, "playlist", "playlists"), (n.3, self.l("signet", "bookmark"), self.l("signets", "bookmarks"))] { if n > 0 { l.push(format!("{n} {}", if n == 1 { one } else { many })) } }
-        self.toast(&if l.is_empty() { self.l("Réglages repris de Pylon", "Settings taken over from Pylon").to_string() } else { format!("{} {}", self.l("Repris de Pylon :", "Taken over from Pylon:"), l.join(", ")) });
         self.shelf.lib.scan(self.vlc());
         self.show_shelf();
     }
@@ -416,7 +413,7 @@ impl App {
     }
 
     // --- menus ---
-    fn list(&self, l: Vec<Entry>) { self.shelf.menu.set_vec(l) }
+    pub fn list(&self, l: Vec<Entry>) { self.shelf.menu.set_vec(l) }
     pub fn menu(self: &Rc<Self>, kind: &str, id: &str, _name: &str, x: f32, y: f32) {
         let ui = self.ui();
         let place = self.shelf.place.borrow().clone();
@@ -427,6 +424,7 @@ impl App {
                 l.insert(1, Entry { more: true, ..self.one("recents", "Fichiers récents", "Open recent", "recent_duo") });
                 if let Some(f) = self.file.borrow().as_ref() { l.push(self.fav(&f.to_string_lossy())) }
                 if ui.get_has_media() { if !ui.get_lib_open() { l.push(Entry { key: self.key_text("left").into(), ..self.one("left", "Bibliothèque à côté", "Library beside the video", "sidebar_active") }) } if ui.get_lib_open() { l.push(self.one("player", "Revenir au lecteur", "Back to the player", "playback_duo")) } l.push(self.one("stop", "Fermer le fichier", "Close the file", "stop_duo")) }
+                l.push(Entry { more: true, tint: false, ..self.one("cast", "Lire sur un autre appareil", "Play on another device", "send") });
                 l.push(Entry { key: self.key_text("stream").into(), ..self.one("addStream", "Ouvrir un flux réseau", "Open network stream", "streaming_duo") });
                 l.push(Entry { key: self.key_text("convert").into(), ..self.one("convertHere", "Convertir", "Convert", "swap_duo") });
                 l.push(Entry { sep: true, ..Default::default() });
@@ -453,12 +451,13 @@ impl App {
         if l.is_empty() { return }
         let ui = self.ui();
         self.list(l);
+        ui.set_menu_sub_of("".into());
         ui.set_menu_view(false);
         ui.set_menu_x(x); ui.set_menu_y(y); ui.set_menu_w(wide); ui.set_menu_step(step);
         ui.set_menu_open(true);
         self.card()
     }
-    pub fn close_menu(&self) { self.ui().set_menu_open(false); self.card() }
+    pub fn close_menu(&self) { self.ui().set_menu_sub_of("".into()); self.ui().set_menu_open(false); self.card() }
     fn place_menu(&self, p: &str, from: &str) -> Vec<Entry> {
         let (k, v) = split(p);
         let d = self.shelf.lib.read();
@@ -499,26 +498,28 @@ impl App {
     }
     /// Demande avant de retirer quelque chose.
     fn sure(&self, id: &str, fr: &str, en: &str) { self.list(vec![Entry { tint: true, ..entry(id, if self.fr.get() { fr } else { en }, self.ico("remove")) }, self.one("no", "Annuler", "Cancel", "")]) }
-    pub fn pick_menu(self: &Rc<Self>, id: &str) {
-        let p = self.about.borrow().clone();
-        let (k, v) = split(&p);
+    /// La suite d'une ligne du menu, à côté d'elle ; vide : on la referme.
+    pub fn menu_more(self: &Rc<Self>, id: &str) {
+        let ui = self.ui();
+        if id == ui.get_menu_sub_of().as_str() { return }
+        ui.set_menu_sub_of("".into());
+        if id.is_empty() { return }
         let lib = &self.shelf.lib;
-        let paths = || self.view(|x| x.paths_of(&p));
-        // choix qui ouvrent une suite
-        match id {
+        let l = match id {
             "lists" => {
                 let mut l: Vec<Entry> = lib.read().lists.iter().map(|x| entry(&format!("to:{}", x.id), &library::shown(&x.name, self.fr.get()), Image::default())).collect();
                 if !l.is_empty() { l.push(Entry { sep: true, ..Default::default() }) }
                 l.push(self.one("toNew", "Nouvelle playlist", "New playlist", "add"));
-                return self.list(l)
+                l
             }
+            "cast" => self.cast_menu(),
             "pinLists" => {
                 let d = lib.read();
                 let mut l: Vec<Entry> = d.lists.iter().filter(|x| !d.pins.contains(&format!("pl:{}", x.id))).map(|x| entry(&format!("pinList:{}", x.id), &library::shown(&x.name, self.fr.get()), Image::default())).collect();
                 if !l.is_empty() { l.push(Entry { sep: true, ..Default::default() }) }
                 l.push(self.one("pinNewList", "Nouvelle playlist", "New playlist", "add"));
                 drop(d);
-                return self.list(l)
+                l
             }
             "recents" => {
                 let d = lib.read();
@@ -527,14 +528,29 @@ impl App {
                 let mut l: Vec<Entry> = r.iter().take(10).map(|(p, m)| entry(&format!("play:{p}"), &m.label(), Image::default())).collect();
                 if l.is_empty() { l.push(self.one("no", "Rien pour l'instant", "Nothing yet", "")) }
                 drop(d);
-                return self.list(l)
+                l
             }
+            _ => return
+        };
+        ui.set_menu_sub(l.as_slice().into());
+        ui.set_menu_sub_of(id.into());
+        if id == "cast" { self.cast_scan() }
+    }
+    pub fn pick_menu(self: &Rc<Self>, id: &str) {
+        let p = self.about.borrow().clone();
+        let (k, v) = split(&p);
+        let lib = &self.shelf.lib;
+        let paths = || self.view(|x| x.paths_of(&p));
+        match id {
+            // une ligne qui a une suite l'ouvre à côté, au clic comme au survol
+            "lists" | "cast" | "pinLists" | "recents" => return self.menu_more(id),
             "dropList" => return self.sure("dropList!", "Supprimer cette playlist", "Delete this playlist"),
             "unfolder" => return self.sure("unfolder!", "Retirer ce dossier", "Remove this folder"),
             _ => {}
         }
         self.close_menu();
         if self.convert_picked(id) { return }
+        if let Some(s) = id.strip_prefix("cast:") { if let Ok(ip) = s.parse() { self.cast_join(ip) } return }
         if let Some(s) = id.strip_prefix("oslang:") { return self.online_pick(s) }
         if let Some(s) = id.strip_prefix("set:") { return self.pref_pick(s) }
         if let Some(s) = id.strip_prefix("look:") { return self.look_at(s) }
@@ -543,6 +559,7 @@ impl App {
         if let Some(n) = id.strip_prefix("pinList:") { return self.pinned(lib.edit(|d| d.pin(vec![format!("pl:{n}")]))) }
         if let Some(p) = id.strip_prefix("play:") { return self.open_with(Path::new(p), vec![]) }
         match id {
+            "castbox" => self.cast_act("box", "", 0.0),
             "left" => self.beside(),
             "favNow" => self.favorite(None),
             "fav" => self.favorite(Some(v)),
@@ -641,6 +658,7 @@ impl App {
             on_lib_size_to(v) |a: &Rc<App>| a.lib_size(v);
             on_menu_pick(i) |a: &Rc<App>| a.pick_menu(&i);
             on_menu_away() |a: &Rc<App>| a.close_menu();
+            on_menu_more(i) |a: &Rc<App>| a.menu_more(&i);
             on_name_save(t) |a: &Rc<App>| a.name_save(&t);
             on_name_away() |a: &Rc<App>| a.name_close();
             on_name_choose() |a: &Rc<App>| a.name_choose();

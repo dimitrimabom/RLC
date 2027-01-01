@@ -1,0 +1,8 @@
+<resources>
+    <style name="Rlc" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+    <color name="ground">#0E0E0E</color>
+    <color name="accent">#38BDF8</color>
+</resources>

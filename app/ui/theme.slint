@@ -6,37 +6,44 @@ export global T {
     in property <length> u: 1px;
     in property <bool> fr: false;
     in property <color> accent: #38BDF8;
-    in property <color> accent-dim: #12445c;
+    // Thème clair : partout sauf pendant une vidéo ou une musique en grand, qui gardent leur fond noir.
+    in property <bool> clear;
+    in-out property <bool> lib; in-out property <bool> prefs; in-out property <bool> media;
+    out property <bool> light: root.clear && (root.lib || root.prefs || !root.media);
+    in property <color> deep: #12445c; in property <color> pale: #c3e7fa; in property <color> dark-ink: #0B78AD;
+    out property <color> accent-dim: root.light ? root.pale : root.deep;
+    out property <color> ink: root.light ? root.dark-ink : root.accent;      // la couleur du thème, pour un texte ou une icône
+    out property <color> shade: root.light ? #00000038 : #000000a0;
     in property <[color]> accents;
-    out property <color> title: #d5d5d5;
-    out property <color> bar: #1b1b1b;
-    out property <color> stage: #0e0e0e;
+    out property <color> title: root.light ? #22272b : #d5d5d5;
+    out property <color> bar: root.light ? #ffffff : #1b1b1b;
+    out property <color> stage: root.light ? #eef0f2 : #0e0e0e;
     out property <color> bands: #000000;       // autour de l'image
-    out property <color> track: #050505;
-    out property <color> cue: #ffffff2b;         // réplique déjà passée, dans la frise
-    out property <color> line: #565656;
-    out property <color> ico: #8f8f8f;
-    out property <color> ico-hover: #d0d0d0;
-    out property <color> text: #a9a9a9;
-    out property <color> strong: #ffffff;
+    out property <color> track: root.light ? #c9d0d6 : #050505;
+    out property <color> cue: root.light ? #0000002b : #ffffff2b;         // réplique déjà passée, dans la frise
+    out property <color> line: root.light ? #b9c1c8 : #565656;
+    out property <color> ico: root.light ? #626a71 : #8f8f8f;
+    out property <color> ico-hover: root.light ? #22272b : #d0d0d0;
+    out property <color> text: root.light ? #545c63 : #a9a9a9;
+    out property <color> strong: root.light ? #0d1114 : #ffffff;
     in property <color> on-accent: #151515;
-    out property <color> outline: #14202b;
-    out property <color> cable: #2f6f93;
+    out property <color> outline: root.light ? #ffffff : #14202b;
+    out property <color> cable: root.light ? #7db9d6 : #2f6f93;
     out property <color> cut: #E15032;
     out property <color> close: #c42b1c;
-    out property <color> edge: #4a4a4a;
+    out property <color> edge: root.light ? #b9c1c8 : #4a4a4a;
     // panneaux
     in property <color> accent-mid: #2e9ac9;
-    out property <color> header: #090909;
-    out property <color> sunk: #090909;
-    out property <color> control: #191919;
-    out property <color> hover: #232323;
-    out property <color> rule: #2c2c2c;
-    out property <color> panel-edge: #3a3a3a;
-    out property <color> knob-off: #404040;
-    out property <color> mark: #666666;
-    out property <color> heading: #969696;
-    out property <color> dim: #848484;
+    out property <color> header: root.light ? #e2e6ea : #090909;
+    out property <color> sunk: root.light ? #e2e6ea : #090909;
+    out property <color> control: root.light ? #f7f8f9 : #191919;
+    out property <color> hover: root.light ? #dfe4e8 : #232323;
+    out property <color> rule: root.light ? #d9dfe4 : #2c2c2c;
+    out property <color> panel-edge: root.light ? #c8cfd5 : #3a3a3a;
+    out property <color> knob-off: root.light ? #aab3ba : #404040;
+    out property <color> mark: root.light ? #8b949b : #666666;
+    out property <color> heading: root.light ? #545c63 : #969696;
+    out property <color> dim: root.light ? #5d656c : #848484;
     out property <string> font: "Chakra Petch";
 }
 // Icônes qui portent la couleur du thème : refaites quand elle change.
@@ -63,6 +70,6 @@ export component Btn inherits Rectangle {
     accessible-role: button; accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     opacity: root.enabled-look ? 1 : 0.35;
-    Image { width: root.size; height: root.size; source: root.icon; colorize: root.lit ? T.accent : a.has-hover ? T.ico-hover : T.ico; }
+    Image { width: root.size; height: root.size; source: root.icon; colorize: root.lit ? T.ink : a.has-hover ? T.ico-hover : T.ico; }
     a := TouchArea { clicked => { root.clicked(); } }
 }

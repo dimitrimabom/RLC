@@ -14,6 +14,8 @@ as a whole is redistributed under the terms of the GNU GPL 3.
   Code source : https://download.videolan.org/pub/videolan/vlc/3.0.24/
   Livré sans l'interface de VLC ni les modules dont RLC ne se sert pas.
   RLC n'est ni affilié à VideoLAN ni approuvé par VideoLAN ; « VLC » et le cône sont des marques de VideoLAN.
+* Android : libVLC 3.7.8 pour Android (libvlc-all), non modifié - GNU LGPL 2.1 ou ultérieure, et GNU GPL 2 ou ultérieure pour certains modules
+  Code source : https://code.videolan.org/videolan/libvlcjni et https://code.videolan.org/videolan/vlc-android
 * Slint (SixtyFPS GmbH), interface - https://slint.dev/ - GNU GPL 3
 * femtovg (modifié), resvg, winit, image, serde, windows-rs et leurs dépendances - licences MIT, Apache 2.0, BSD ou MPL 2.0 - https://crates.io/
 * Police Chakra Petch (The Chakra Petch Project Authors) - SIL Open Font License 1.1 - https://github.com/m4rc1e/Chakra-Petch

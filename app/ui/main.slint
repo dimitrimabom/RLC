@@ -3,7 +3,8 @@ import { Step, Panel, Row, Hit, Preset } from "panel.slint";
 import { Shelf, Tile, Side, Crumb, Entry, Menu, NameBox, Push, Beside, ViewMenu, Sizer } from "lib.slint";
 import { Prefs } from "prefs.slint";
 import { NetBox, ConvertBox, Welcome, PresetBox } from "more.slint";
-export { T, Ico, Row, Tile, Side, Crumb, Entry }
+import { Screen, CastStage, CastBox, Chip } from "cast.slint";
+export { Screen, T, Ico, Row, Tile, Side, Crumb, Entry }
 
 // Pylône bleu et ses câbles : rien n'est en lecture.
 component Empty inherits Rectangle {
@@ -88,7 +89,7 @@ component Seek inherits Rectangle {
     callback moved(float);
     // sous-titres incrustés, et quatre petits boutons pour les caler
     in property <bool> strip; in property <[Block]> cues; in property <float> slip;
-    callback stepped(int); callback turned(int);
+    callback stepped(int); callback turned(int); callback rolled(float);
     out property <bool> near: root.strip && (sa.has-hover || sb.has-hover || sc.has-hover || sd.has-hover);
     property <length> from: root.strip ? 48 * T.u : 10 * T.u;      // là où commence le film dans la barre
     property <length> span: root.width - 2 * root.from;
@@ -115,7 +116,11 @@ component Seek inherits Rectangle {
         enabled: root.live; mouse-cursor: pointer;
         pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.moved(root.at); } }
         moved => { root.moved(root.at); }
-        scroll-event(e) => { if (root.strip && e.delta-y != 0) { root.stepped(e.delta-y > 0 ? 1 : -1); return accept; } reject }
+        // la molette avance et recule ; avec Maj ou Ctrl, elle cale les sous-titres
+        scroll-event(e) => {
+            if (root.strip && (e.modifiers.shift || e.modifiers.control)) { if (e.delta-y + e.delta-x != 0) { root.stepped(e.delta-y + e.delta-x > 0 ? 1 : -1); } return accept; }
+            root.rolled((abs(e.delta-y / 1px) >= abs(e.delta-x / 1px) ? e.delta-y : e.delta-x) / 1px); accept
+        }
     }
     sa := Step { visible: root.strip; x: 2 * T.u; y: 2 * T.u; sign: "<"; label: T.fr ? "Réplique précédente" : "Previous line"; clicked => { root.turned(-1); } }
     sb := Step { visible: root.strip; x: 25 * T.u; y: 2 * T.u; sign: "-"; label: T.fr ? "Sous-titres plus tôt" : "Subtitles earlier"; clicked => { root.stepped(-1); } }
@@ -264,32 +269,30 @@ component SongBar inherits Rectangle {
 component UpdateBox inherits Rectangle {
     in property <int> state; in property <string> title; in property <string> sub; in property <string> note; in property <[string]> lines; in property <float> part;
     callback act(string);
-    width: 420 * T.u; height: (root.state == 1 ? 144 + 26 * root.lines.length : root.state == 5 ? 112 : 156) * T.u; border-radius: 10 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 30 * T.u; drop-shadow-color: #000000c0;
+    width: 420 * T.u; height: (root.state == 1 ? 144 + 26 * root.lines.length : root.state == 7 ? 130 + 24 * root.lines.length : root.state >= 5 ? 112 : root.state == 2 ? 156 : 124) * T.u; border-radius: 10 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 30 * T.u; drop-shadow-color: #000000c0;
     accessible-role: groupbox; accessible-label: root.title;
     TouchArea { scroll-event(e) => { accept } }
-    Image { x: 20 * T.u; y: 20 * T.u; width: 36 * T.u; height: 36 * T.u; source: @image-url("icons/rlc.svg"); }
+    Image { x: 20 * T.u; y: 20 * T.u; width: 36 * T.u; height: 36 * T.u; source: @image-url("icons/rlc.svg"); colorize: T.ink; }
     Label { x: 70 * T.u; y: 16 * T.u; width: 296 * T.u; height: 22 * T.u; text: root.title; font-size: 16 * T.u; font-weight: 700; color: T.strong; }
     Label { x: 70 * T.u; y: 39 * T.u; width: 330 * T.u; height: 20 * T.u; text: root.sub; font-size: 13 * T.u; color: T.dim; }
-    if root.state == 1 || root.state == 4: Btn { x: root.width - 46 * T.u; y: 9 * T.u; icon: @image-url("icons/close.svg"); label: T.fr ? "Fermer" : "Close"; clicked => { root.act(root.state == 1 ? "later" : "close"); } }
+    if root.state == 1 || root.state == 7: Btn { x: root.width - 46 * T.u; y: 9 * T.u; icon: @image-url("icons/close.svg"); label: T.fr ? "Fermer" : "Close"; clicked => { root.act(root.state == 1 ? "later" : "close"); } }
     if root.state == 1: Rectangle {
         for l[i] in root.lines: Rectangle { x: 24 * T.u; y: (73 + 26 * i) * T.u; width: 376 * T.u; height: 24 * T.u;
             Rectangle { x: 0px; width: 5 * T.u; height: 5 * T.u; border-radius: 2.5 * T.u; background: T.accent; }
             Label { x: 16 * T.u; width: parent.width - 16 * T.u; text: l; } }
-        Rectangle { x: 12 * T.u; y: parent.height - 52 * T.u; width: more.preferred-width + 16 * T.u; height: 34 * T.u;
-            accessible-role: button; accessible-label: more.text; accessible-action-default => { root.act("page"); }
-            more := Label { text: T.fr ? "Voir tout" : "See all"; color: ma.has-hover ? T.accent.brighter(20%) : T.accent; }
-            ma := TouchArea { mouse-cursor: pointer; clicked => { root.act("page"); } } }
         yes := Push { x: parent.width - self.width - 20 * T.u; y: parent.height - 52 * T.u; main: true; text: T.fr ? "Mettre à jour" : "Update"; clicked => { root.act("go"); } }
         Push { x: yes.x - self.width - 12 * T.u; y: yes.y; text: T.fr ? "Plus tard" : "Later"; clicked => { root.act("later"); } }
     }
-    if root.state == 2 || root.state == 3 || root.state == 5: Rectangle { x: 20 * T.u; y: 80 * T.u; width: 380 * T.u; height: 10 * T.u; border-radius: 5 * T.u; background: T.track; clip: true;
-        Rectangle { x: root.state == 5 ? (parent.width + self.width) * mod(animation-tick(), 1400ms) / 1400ms - self.width : 0px; width: root.state == 5 ? 110 * T.u : root.state == 3 ? parent.width : parent.width * root.part; border-radius: 5 * T.u; background: T.accent; } }
-    if root.state == 2 || root.state == 4: Label { x: 20 * T.u; y: (root.state == 2 ? 109 : 73) * T.u; width: (root.state == 2 ? 260 : 380) * T.u; height: 24 * T.u; text: root.note; }
+    if root.state == 2 || root.state == 5 || root.state == 6: Rectangle { x: 20 * T.u; y: 80 * T.u; width: 380 * T.u; height: 10 * T.u; border-radius: 5 * T.u; background: T.track; clip: true;
+        Rectangle { x: root.state >= 5 ? (parent.width + self.width) * mod(animation-tick(), 1400ms) / 1400ms - self.width : 0px; width: root.state >= 5 ? 110 * T.u : parent.width * root.part; border-radius: 5 * T.u; background: T.accent; } }
+    if root.state == 2: Label { x: 20 * T.u; y: 109 * T.u; width: 260 * T.u; height: 24 * T.u; text: root.note; }
     if root.state == 2: Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; text: T.fr ? "Annuler" : "Cancel"; clicked => { root.act("cancel"); } }
-    if root.state == 3: Push { x: 20 * T.u; y: root.height - 52 * T.u; text: T.fr ? "À la fermeture" : "When I close RLC"; clicked => { root.act("atclose"); } }
-    if root.state == 3: Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; main: true; text: T.fr ? "Redémarrer RLC" : "Restart RLC"; clicked => { root.act("restart"); } }
-    if root.state == 4: Push { x: 20 * T.u; y: root.height - 52 * T.u; text: T.fr ? "Ouvrir la page" : "Open the page"; clicked => { root.act("page"); } }
-    if root.state == 4: Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; main: true; text: T.fr ? "Réessayer" : "Try again"; clicked => { root.act("go"); } }
+    if root.state == 3: Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; text: T.fr ? "Installer maintenant" : "Install now"; clicked => { root.act("restart"); } }
+    if root.state == 4: Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; main: true; text: T.fr ? "Réessayer" : "Try again"; clicked => { root.act("retry"); } }
+    if root.state == 4: Push { x: root.width - self.width - 148 * T.u; y: root.height - 52 * T.u; text: T.fr ? "Fermer" : "Close"; clicked => { root.act("close"); } }
+    if root.state == 7: Rectangle {
+        for l[i] in root.lines: Label { x: 20 * T.u; y: (70 + 24 * i) * T.u; width: 380 * T.u; height: 24 * T.u; text: "•  " + l; }
+        Push { x: root.width - self.width - 20 * T.u; y: root.height - 52 * T.u; text: T.fr ? "Fermer" : "Close"; clicked => { root.act("close"); } } }
 }
 export component Main inherits Window {
     title: root.name == "" ? "RLC" : root.name + " - RLC";
@@ -317,7 +320,7 @@ export component Main inherits Window {
     in property <string> note;            // message à la place de celui du volume
     callback act(string, string, string, float); callback panel(string, string); callback show-tab(string); callback small(); callback jump(int);
     // bibliothèque
-    in-out property <bool> lib-open;
+    in-out property <bool> lib-open <=> T.lib;
     in property <[Side]> side; in property <[Crumb]> crumbs; in property <[Tile]> tiles; in property <float> tall; in property <string> count; in property <bool> grid: true;
     in property <bool> can-back; in property <bool> can-next; in property <bool> can-sort; in property <string> empty; in property <string> state; in property <string> toast;
     in property <int> up-state; in property <bool> up-shown; in property <string> up-title; in property <string> up-sub; in property <string> up-note; in property <[string]> up-lines; in property <float> up-part; callback up-act(string);
@@ -335,10 +338,10 @@ export component Main inherits Window {
     callback lib-zoom(float); callback lib-size-to(float);
     // menu, nom de playlist, réglages
     in-out property <bool> menu-open; in property <[Entry]> menu; in property <length> menu-x; in property <length> menu-y; in property <float> menu-w: 265; in property <float> menu-step: 48;
-    callback menu-pick(string); callback menu-away();
+    callback menu-pick(string); callback menu-away(); in property <[Entry]> menu-sub; in-out property <string> menu-sub-of; callback menu-more(string);
     in-out property <bool> name-open; in property <string> name-title; in property <string> name-text; in property <bool> name-files; in property <int> name-count;
     callback name-save(string); callback name-away(); callback name-choose();
-    in-out property <bool> prefs-open; in property <[Side]> pages; in property <[Row]> prefs; in property <string> prefs-title;
+    in-out property <bool> prefs-open <=> T.prefs; in property <bool> prefs-deep; in property <[Side]> pages; in property <[Row]> prefs; in property <string> prefs-title;
     callback pref-page(string); callback pref-act(string, string, string, float); callback pref-drop(string, length, length); callback pref-away(); callback pref-find(string);
     public function pref-top() { if (root.prefs-open) { root.pref-tick += 1; } } in-out property <int> pref-tick;
     public function refocus() { keys.focus(); }
@@ -353,7 +356,7 @@ export component Main inherits Window {
     property <bool> compact: root.width < 799 * T.u;
     property <length> lead: root.audio && !root.compact ? 84 * T.u : 0px;      // musique : place des sauts de 15 s
     in property <bool> bars: true;
-    in property <bool> has-media;
+    in-out property <bool> has-media <=> T.media;
     in property <bool> audio;
     in property <bool> video-shown;       // VLC a affiché sa première image
     in property <bool> playing;
@@ -382,9 +385,13 @@ export component Main inherits Window {
     in property <[Preset]> presets; in property <string> preset; in-out property <bool> preset-open; in property <string> preset-name; in property <string> preset-auto; in property <string> preset-found;
     callback preset-act(string, string); callback preset-save(string, bool);
     callback cue-moved(float); callback cue-step(int); callback cue-turn(int);
+    // la même lecture sur d'autres appareils
+    in property <[Screen]> cast-list; in property <bool> cast-on; in property <int> cast-count; in property <string> cast-chip; in property <string> cast-title; in property <string> cast-left; in property <bool> cast-looking; in-out property <bool> cast-box;
+    callback cast-act(string, string, float);
     in property <int> sign;               // 1 : lecture, 2 : pause, à la place du volume
     callback play(); callback prev(); callback next(); callback open(); callback mute(); callback fullscreen();
-    callback stage-click(); callback stage-double(); callback woke(float); callback wheel(float, float); callback seek(float); callback hover(float);
+    callback stage-click(); callback stage-double(); callback woke(float); callback wheel(float, float); callback roll(float); callback seek(float); callback hover(float);
+    in property <image> still; in property <bool> still-on;      // d'une vidéo à l'autre
     callback set-level(float); callback step(int); callback key(string, bool, bool, bool) -> bool;
     callback minimize(); callback maximize(); callback quit();
     property <bool> bare: root.full || root.mini;      // l'image occupe toute la fenêtre, les barres passent dessus
@@ -401,13 +408,18 @@ export component Main inherits Window {
         if !root.has-media: Empty { }
         if root.has-media && !root.video-shown: Rectangle {
             background: root.ground;
-            if !root.audio: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+            if !root.audio && !root.still-on: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
             if root.audio: Halo { backdrop: root.backdrop; cover: root.cover; sleeve: root.sleeve; pictured: root.pictured; glow: root.glow; ring: root.ring; ground: root.ground; low: root.low; turn: root.turn; }
             if root.failed: Label { text: T.fr ? "Impossible de lire ce fichier" : "This file can't be played"; color: T.strong; font-size: 26 * T.u; font-weight: 700; }
         }
         if root.inner && root.has-media && root.video-shown: Rectangle {
             background: T.bands;
             Image { source: root.frame; width: pic.w; height: pic.h; image-fit: root.pic-ratio <= 0 ? ImageFit.contain : root.cropped ? ImageFit.cover : ImageFit.fill; }
+        }
+        Rectangle {
+            background: T.bands; opacity: root.still-on ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 170ms; easing: ease-in-out; }
+            Image { source: root.still; width: 100%; height: 100%; image-fit: ImageFit.contain; }
         }
         t := TouchArea {
             mouse-cursor: root.up || root.mouse-seen ? default : none;
@@ -418,6 +430,11 @@ export component Main inherits Window {
             property <length> lx; property <length> ly;
             pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.lib-menu("main", "", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } if (e.kind == PointerEventKind.move && (abs((self.mouse-x - self.lx) / 1px) > 2 || abs((self.mouse-y - self.ly) / 1px) > 2)) { self.lx = self.mouse-x; self.ly = self.mouse-y; root.woke(min(self.mouse-y, self.height - self.mouse-y) / T.u); } }
             scroll-event(e) => { root.wheel(e.delta-x / 1px, e.delta-y / 1px); accept }
+        }
+        // au-dessus de la zone de clic, sinon elle prend les boutons
+        if root.has-media && (root.cast-on || root.cast-left != ""): CastStage {
+            list: root.cast-list; count: root.cast-count; title: root.cast-title; left: root.cast-left; at: root.now; audio: root.audio; cover: root.cover; song: root.song;
+            act(k, i, v) => { root.cast-act(k, i, v); }
         }
         if root.cue != "" && root.video-shown: Caption {
             property <length> low: min(pic.top + pic.h, parent.height - (root.bare && root.bars ? foot.height : 0px));
@@ -483,7 +500,7 @@ export component Main inherits Window {
         visible: !root.flat;
         y: root.up ? 0 : -self.height; height: 41 * T.u; background: T.bar;
         animate y { duration: 160ms; easing: ease-out; }
-        Image { visible: !root.mini; source: @image-url("icons/rlc.svg"); x: 14 * T.u; width: 22 * T.u; height: 22 * T.u; }
+        Image { visible: !root.mini; source: @image-url("icons/rlc.svg"); colorize: T.ink; x: 14 * T.u; width: 22 * T.u; height: 22 * T.u; }
         opener := Rectangle {
             visible: !root.mini && !root.lib-open;
             x: (root.has-media ? 84 : 46) * T.u; width: min(240 * T.u, 44 * T.u + where.preferred-width);
@@ -496,6 +513,7 @@ export component Main inherits Window {
         Label { visible: !root.mini; text: root.name == "" || root.lib-open || !root.show-name ? "RLC" : root.name; width: max(0px, parent.width - 640 * T.u); horizontal-alignment: center; }
         HorizontalLayout {
             x: parent.width - self.width - 2 * T.u; width: self.preferred-width; padding-top: 2 * T.u;
+            if !root.mini && root.cast-chip != "": VerticalLayout { padding-top: 4 * T.u; padding-right: 8 * T.u; alignment: start; Chip { text: root.cast-chip; clicked => { root.cast-act("box", "", 0); } } }
             if !root.mini: Btn { icon: @image-url("icons/minimize.svg"); label: T.fr ? "Réduire" : "Minimize"; clicked => { root.minimize(); } }
             if !root.mini && !root.lib-open: Btn { size: 20 * T.u; icon: @image-url("icons/pip.svg"); label: T.fr ? "Petite fenêtre" : "Small window"; clicked => { root.small(); } }
             if !root.mini: Btn { icon: @image-url("icons/maximize.svg"); label: T.fr ? "Agrandir" : "Maximize"; clicked => { root.maximize(); } }
@@ -536,7 +554,7 @@ export component Main inherits Window {
         if root.compact: Btn { x: root.width - 53 * T.u; size: 20 * T.u; lit: root.mini; icon: @image-url("icons/pip.svg"); label: root.mini ? (T.fr ? "Fenêtre normale" : "Normal window") : (T.fr ? "Petite fenêtre" : "Small window"); clicked => { root.small(); } }
         }
         // fenêtre étroite (vidéo verticale) : la barre de lecture passe au-dessus des boutons
-        bar := Seek { x: root.tight ? 17 * T.u : 254 * T.u + root.lead; y: (root.tight ? 25 * T.u : foot.height / 2) - self.height / 2; width: root.width - self.x - (root.tight ? 17 * T.u : root.compact ? 62 * T.u : 428 * T.u - foot.gap); strip: root.cue-on && root.video-shown && !root.compact && !root.failed; cues: root.cues; slip: root.cue-slip; stepped(d) => { root.cue-step(d); } turned(d) => { root.cue-turn(d); } marks: root.marks; value: root.position; audio: root.audio; levels: root.levels; live: root.has-media && !root.failed; moved(v) => { root.seek(v); } }
+        bar := Seek { x: root.tight ? 17 * T.u : 254 * T.u + root.lead; y: (root.tight ? 25 * T.u : foot.height / 2) - self.height / 2; width: root.width - self.x - (root.tight ? 17 * T.u : root.compact ? 62 * T.u : 428 * T.u - foot.gap); strip: root.cue-on && root.video-shown && !root.compact && !root.failed; cues: root.cues; slip: root.cue-slip; stepped(d) => { root.cue-step(d); } turned(d) => { root.cue-turn(d); } rolled(v) => { root.roll(v); } marks: root.marks; value: root.position; audio: root.audio; levels: root.levels; live: root.has-media && !root.failed; moved(v) => { root.seek(v); } }
     }
     if root.flat: SongBar {
         cover: root.cover; ground: root.ground; song: root.song; artist: root.artist; now: root.failed ? "" : root.now; playing: root.playing; near: root.bars; prev-on: root.has-prev; next-on: root.has-next; levels: root.levels; value: root.position;
@@ -562,7 +580,7 @@ export component Main inherits Window {
         Label { y: parent.height - (parent.big ? 34 : 28) * T.u; height: 28 * T.u; text: root.peek; font-weight: 700; }
     }
     if root.prefs-open: Prefs {
-        y: 41 * T.u; height: root.height - 41 * T.u; pages: root.pages; rows: root.prefs; title: root.prefs-title; property <int> tick: root.pref-tick; changed tick => { self.top(); }
+        y: 41 * T.u; height: root.height - 41 * T.u; pages: root.pages; rows: root.prefs; title: root.prefs-title; deep: root.prefs-deep; property <int> tick: root.pref-tick; changed tick => { self.top(); }
         page(p) => { root.pref-page(p); } act(k, i, v, a) => { root.pref-act(k, i, v, a); } drop(i, x, y) => { root.pref-drop(i, x, y); } away => { root.pref-away(); } find(t) => { root.pref-find(t); }
     }
     if root.name-open: NameBox { y: 41 * T.u; height: root.height - 41 * T.u; title: root.name-title; name: root.name-text; files: root.name-files; count: root.name-count; save(t) => { root.name-save(t); } away => { root.name-away(); } choose => { root.name-choose(); } }
@@ -571,12 +589,13 @@ export component Main inherits Window {
     if root.cv-open: ConvertBox { y: 41 * T.u; height: root.height - 41 * T.u; busy: root.cv-busy; progress: root.cv-progress; source: root.cv-source; format: root.cv-format; size: root.cv-size; target: root.cv-target; about: root.cv-about; sizable: root.cv-sizable;
         save => { root.cv-save(); } away => { root.box-away(); } pick(w, x, y) => { root.cv-pick(w, x, y); } }
     if root.hello-open: Welcome { y: 41 * T.u; height: root.height - 41 * T.u; step <=> root.hello-step; folder <=> root.hello-folder; bad: root.hello-bad; next => { root.hello-next(); } back => { root.hello-back(); } browse => { root.hello-browse(); } tint(k) => { root.pref-act("accent", "", "", k); } }
-    if root.zoom-shown && root.lib-open: Rectangle { y: root.height - 88 * T.u; width: 280 * T.u; height: 56 * T.u; border-radius: 10 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 18 * T.u; drop-shadow-color: #000000a0;
+    if root.zoom-shown && root.lib-open: Rectangle { y: root.height - 88 * T.u; width: 280 * T.u; height: 56 * T.u; border-radius: 10 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 18 * T.u; drop-shadow-color: T.shade;
         TouchArea { } Sizer { x: 18 * T.u; width: 190 * T.u; value: root.lib-size; sized(v) => { root.lib-size-to(v); } } Label { x: 214 * T.u; width: 50 * T.u; horizontal-alignment: right; text: root.lib-size-text; color: T.strong; font-weight: 700; } }
+    if root.cast-box && !root.mini: CastBox { list: root.cast-list; looking: root.cast-looking; audio: root.audio; some: root.cast-on; act(k, i, v) => { root.cast-act(k, i, v); } }
     if root.menu-open && root.menu-view: ViewMenu { at-x: root.menu-x; at-y: root.menu-y; now: root.lib-look-name; keys: root.look-keys; size: root.lib-size; pick(i) => { root.menu-pick(i); } away => { root.menu-away(); } sized(v) => { root.lib-size-to(v); } }
-    if root.menu-open && !root.menu-view: Menu { entries: root.menu; at-x: root.menu-x; at-y: root.menu-y; wide: root.menu-w; step: root.menu-step; pick(i) => { root.menu-pick(i); } away => { root.menu-away(); } }
+    if root.menu-open && !root.menu-view: Menu { entries: root.menu; at-x: root.menu-x; at-y: root.menu-y; wide: root.menu-w; step: root.menu-step; sub: root.menu-sub; sub-of: root.menu-sub-of; more(i) => { root.menu-more(i); } pick(i) => { root.menu-pick(i); } away => { root.menu-away(); } }
     if root.up-state != 0 && root.up-shown: UpdateBox { x: root.width - self.width - 24 * T.u; y: root.height - self.height - (root.lib-open || !root.up ? 24 : 78) * T.u; state: root.up-state; title: root.up-title; sub: root.up-sub; note: root.up-note; lines: root.up-lines; part: root.up-part; act(k) => { root.up-act(k); } }
-    if root.toast != "": Rectangle { x: (root.width - self.width) / 2; y: root.height - 76 * T.u; width: min(root.width - 24 * T.u, tl.preferred-width + 48 * T.u); height: 44 * T.u; border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 18 * T.u; drop-shadow-color: #000000a0; tl := Label { text: root.toast; color: T.strong; font-size: 15 * T.u; } }
+    if root.toast != "": Rectangle { x: (root.width - self.width) / 2; y: root.height - 76 * T.u; width: min(root.width - 24 * T.u, tl.preferred-width + 48 * T.u); height: 44 * T.u; border-radius: 8 * T.u; background: T.bar; border-width: 1px; border-color: T.edge; drop-shadow-blur: 18 * T.u; drop-shadow-color: T.shade; tl := Label { text: root.toast; color: T.strong; font-size: 15 * T.u; } }
     if !root.bare: Rectangle { border-width: 1px; border-color: T.edge; }
 }
 

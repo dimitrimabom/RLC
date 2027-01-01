@@ -210,3 +210,4 @@ fn tidy() {
 }
 /// Sous Linux, Ctrl + molette arrive par l'interface.
 pub fn pinch(_: bool) {}
+pub fn pump(_: usize) {}

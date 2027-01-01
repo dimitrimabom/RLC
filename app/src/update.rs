@@ -22,6 +22,8 @@ const LOAD: i32 = 2;
 const READY: i32 = 3;
 const FAIL: i32 = 4;
 const INSTALL: i32 = 5;
+const SEARCH: i32 = 6;
+const DONE: i32 = 7;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fresh { pub v: String, pub page: String, file: String, name: String, size: u64, sum: String, lines: [Vec<String>; 2] }
@@ -32,7 +34,7 @@ pub enum Why { Net, Wrong, Disk, Refused, Stopped }
 #[derive(Default)]
 pub struct News {
     mail: Arc<Mutex<Vec<Letter>>>, pub found: RefCell<Option<Fresh>>, asked: Cell<bool>, busy: Cell<bool>,
-    done: Arc<AtomicU64>, stop: Arc<AtomicBool>, file: RefCell<Option<PathBuf>>, due: Cell<bool>, forced: Cell<bool>,
+    done: Arc<AtomicU64>, stop: Arc<AtomicBool>, file: RefCell<Option<PathBuf>>, due: Cell<bool>,
 }
 /// Ce qu'il reste à lancer une fois RLC fermé : le fichier, et s'il faut rouvrir RLC ensuite.
 static LAST: Mutex<Option<(PathBuf, String, bool)>> = Mutex::new(None);
@@ -124,7 +126,13 @@ pub fn finish() {
 impl App {
     /// Demande à GitHub ; `loud` : quelqu'un attend la réponse.
     pub fn look(&self, loud: bool) {
-        if loud { self.news.asked.set(true); self.toast(self.l("Recherche…", "Checking…")) }
+        if loud {
+            if !matches!(self.ui().get_up_state(), NONE | OFFER | FAIL | DONE) { return }
+            self.news.asked.set(true);
+            self.news.due.set(false);
+            self.say_up(self.l("Recherche d'une nouvelle version", "Looking for a new version").into(), self.l("Quelques secondes", "A few seconds"), "");
+            self.up_state(SEARCH)
+        }
         if self.news.busy.replace(true) { return }
         let (mail, from) = (self.news.mail.clone(), self.source());
         std::thread::spawn(move || { let r = crate::net::fetch(&from, 2_000_000).and_then(|b| newer(&b, env!("CARGO_PKG_VERSION"), KIND)); mail.lock().unwrap().push(Letter::Seen(r)) });
@@ -132,7 +140,14 @@ impl App {
     /// Pour les essais seulement (`--top`) : une fausse liste, servie par ce PC.
     fn source(&self) -> String { std::env::var("RLC_RELEASES").ok().filter(|u| self.test && u.starts_with("http://127.0.0.1:")).unwrap_or_else(|| RELEASES.into()) }
     fn trusted(&self, f: &Fresh) -> bool { !f.sum.is_empty() && f.size > 0 && f.size < 1_000_000_000 && (f.file.starts_with(FILES) || (self.source() != RELEASES && f.file.starts_with("http://127.0.0.1:"))) }
-    fn up_state(&self, n: i32) { let ui = self.ui(); if ui.get_up_state() != n { ui.set_up_state(n) } }
+    fn up_state(&self, n: i32) { let ui = self.ui(); if ui.get_up_state() != n { ui.set_up_state(n) } self.show_prefs() }
+    /// Ce qui se passe, pour la page « À propos » ; rien si aucune mise à jour n'est en route.
+    pub fn upping(&self) -> Option<String> {
+        let v = self.news.found.borrow().as_ref().map(|f| f.v.clone()).unwrap_or_default();
+        Some(match self.ui().get_up_state() {
+            SEARCH => self.l("Recherche…", "Checking…").into(), LOAD => format!("RLC {v} {}", self.l("trouvée, téléchargement…", "found, downloading…")),
+            READY => format!("RLC {v} {}", self.l("est prête", "is ready")), INSTALL => format!("{} RLC {v}…", self.l("Installation de", "Installing")), _ => return None })
+    }
     pub fn news_tick(self: &Rc<Self>, beat: u32) {
         let n = &self.news;
         if beat == 50 {
@@ -148,12 +163,11 @@ impl App {
                     Some(Some(f)) => {
                         let later = !loud && self.set.text("laterFor") == f.v && self.set.get("laterAt").is_some_and(|t| (crate::library::now() as f64 - t).abs() < DAY);
                         *n.found.borrow_mut() = Some(f);
-                        n.due.set(!later);
-                        self.show_prefs();
-                        if loud { self.offer() }
+                        n.due.set(!later && !loud);
+                        if loud { self.load_up() }
                     }
-                    Some(None) if loud => self.toast(self.l("RLC est à jour", "RLC is up to date")),
-                    None if loud => self.toast(self.l("GitHub ne répond pas", "GitHub is not answering")),
+                    Some(None) if loud => { self.up_state(NONE); self.toast(self.l("RLC est à jour", "RLC is up to date")) }
+                    None if loud => self.failed(Why::Net),
                     _ => {}
                 }
             }
@@ -169,10 +183,12 @@ impl App {
         let ui = self.ui();
         // jamais pendant une vidéo, ni par-dessus une autre boîte
         let film = ui.get_playing() && !ui.get_audio();
-        let clear = !ui.get_mini() && !ui.get_full() && !ui.get_prefs_open() && !ui.get_name_open() && !ui.get_preset_open() && !self.boxed();
-        if n.due.get() && ui.get_up_state() == NONE && clear && !film { n.due.set(false); n.forced.set(false); self.show_offer() }
-        let on = clear && !(film && ui.get_up_state() == OFFER && !n.forced.get());
+        let clear = !ui.get_mini() && !ui.get_full() && !ui.get_name_open() && !ui.get_preset_open() && !self.boxed();
+        if n.due.get() && ui.get_up_state() == NONE && clear && !ui.get_prefs_open() && !film { n.due.set(false); self.show_offer() }
+        let on = clear && !(film && ui.get_up_state() == OFFER);
         if ui.get_up_shown() != on { ui.set_up_shown(on) }
+        // prête : elle s'installe dès que plus rien n'est en lecture
+        if ui.get_up_state() == READY && cfg!(windows) && (self.file.borrow().is_none() || self.over.get()) { self.swap(true) }
         if ui.get_up_state() == LOAD {
             let (d, all) = (n.done.load(SeqCst), n.found.borrow().as_ref().map_or(1, |f| f.size.max(1)));
             ui.set_up_part((d as f64 / all as f64).min(1.0) as f32);
@@ -188,38 +204,41 @@ impl App {
         self.ui().set_up_lines(ModelRc::new(VecModel::from(l)));
         self.up_state(OFFER)
     }
-    /// Demandé dans les réglages : la proposition vient tout de suite.
-    pub fn offer(self: &Rc<Self>) {
-        self.close_prefs();
-        self.news.due.set(false);
-        self.news.forced.set(true);
-        if matches!(self.ui().get_up_state(), NONE | OFFER) { self.show_offer() }
-    }
     fn failed(&self, w: Why) {
-        self.say_up(self.l("La mise à jour n'a pas pu se faire", "The update did not work").into(), self.l("Ta version actuelle marche toujours", "Your current version still works"), match w {
-            Why::Wrong => self.l("Le fichier reçu n'est pas celui publié : il a été effacé.", "The file received is not the published one: it was deleted."),
-            Why::Disk => self.l("Le fichier n'a pas pu être écrit sur le disque.", "The file could not be written to the disk."),
-            Why::Refused => self.l("Le système n'a pas fait l'installation.", "The system did not install it."),
-            _ => self.l("La connexion s'est coupée.", "The connection was lost."),
-        });
+        self.say_up(match w {
+            Why::Wrong => self.l("Le fichier reçu n'est pas le bon", "The file received is not the right one"),
+            Why::Disk => self.l("Le disque n'a pas pris le fichier", "The disk did not take the file"),
+            Why::Refused => self.l("L'installation ne s'est pas faite", "The installation did not work"),
+            _ => self.l("La connexion s'est coupée", "The connection was lost"),
+        }.into(), self.l("Ta version actuelle marche toujours", "Your current version still works"), "");
         self.up_state(FAIL)
     }
-    fn page(&self) { if let Some(f) = &*self.news.found.borrow() { crate::net::browse(&f.page) } }
+    /// RLC vient de se rouvrir, à jour.
+    pub fn arrived(&self) {
+        let l: Vec<SharedString> = self.set.text("upLines").split('|').filter(|s| !s.is_empty()).map(Into::into).collect();
+        self.set.clear(&["upLines"]);
+        self.say_up(format!("RLC {} {}", env!("CARGO_PKG_VERSION"), self.l("est installé", "is installed")), self.l("Tu retrouves RLC comme tu l'as laissé", "RLC is as you left it"), "");
+        self.ui().set_up_lines(ModelRc::new(VecModel::from(l)));
+        self.up_state(DONE)
+    }
     fn load_up(&self) {
         let Some(f) = self.news.found.borrow().clone() else { return };
-        // copie sans installateur, ou publication sans empreinte : la page de téléchargement
-        if !self.trusted(&f) || !crate::sys::installed() { self.page(); return self.up_state(NONE) }
+        // publication sans empreinte, ou paquet que ce système ne peut pas poser
+        if !self.trusted(&f) { return self.failed(Why::Wrong) }
+        if cfg!(not(windows)) && !crate::sys::installed() { return self.failed(Why::Refused) }
         self.news.done.store(0, SeqCst);
         self.news.stop.store(false, SeqCst);
         self.ui().set_up_part(0.0);
-        self.say_up(format!("{} RLC {}", self.l("Téléchargement de", "Downloading"), f.v), self.l("Tu peux continuer à utiliser RLC", "You can keep using RLC"), "");
+        self.say_up(format!("RLC {} {}", f.v, self.l("trouvée", "found")), self.l("Téléchargement en cours", "Downloading"), "");
         self.up_state(LOAD);
         let (mail, done, stop) = (self.news.mail.clone(), self.news.done.clone(), self.news.stop.clone());
         std::thread::spawn(move || { let r = load(&f, &done, &stop); mail.lock().unwrap().push(Letter::Got(r)) });
     }
     /// Windows : l'installateur part en arrière-plan. Le système l'examine d'abord, quelques secondes : RLC reste ouvert jusque-là.
     fn launch(&self, p: PathBuf, f: Fresh) {
-        self.say_up(format!("{} RLC {}", self.l("Installation de", "Installing"), f.v), self.l("RLC se rouvre dans 30 secondes environ", "RLC closes, then opens again in about 30 seconds"), "");
+        self.say_up(format!("{} RLC {}", self.l("Installation de", "Installing"), f.v), self.l("RLC se ferme, puis se rouvre tout seul", "RLC closes, then opens again by itself"), "");
+        *LAST.lock().unwrap() = None;
+        self.set.set("upLines", f.lines[!self.fr.get() as usize].join("|"));
         self.up_state(INSTALL);
         let mail = self.news.mail.clone();
         std::thread::spawn(move || { let r = if sum(&p).as_deref() != Some(f.sum.as_str()) { Err(Why::Wrong) } else if crate::sys::replace(&p, true) { Ok(()) } else { Err(Why::Refused) }; mail.lock().unwrap().push(Letter::Set(r)) });
@@ -236,9 +255,14 @@ impl App {
         // rien ne joue : inutile de demander encore
         if !self.ui().get_playing() { return self.swap(true) }
         let v = self.news.found.borrow().as_ref().map(|f| f.v.clone()).unwrap_or_default();
-        self.say_up(format!("RLC {v} {}", self.l("est prêt", "is ready")), self.l("RLC se ferme, puis se rouvre tout seul", "RLC closes, then opens again by itself"), "");
+        // fermer RLC suffit aussi : elle s'installe alors sans le rouvrir
+        self.swap(false);
+        self.say_up(format!("RLC {v} {}", self.l("est prête", "is ready")), if !cfg!(windows) { self.l("Elle s'ouvrira au prochain démarrage", "It will open next time") } else if self.ui().get_audio() { self.l("Elle s'installera quand ta musique sera finie", "It will install when your music ends") } else { self.l("Elle s'installera quand ta vidéo sera finie", "It will install when your video ends") }, "");
         self.up_state(READY)
     }
+    /// Une version attend la fin de la vidéo ; une liste de musiques, elle, va jusqu'au bout.
+    pub fn up_waits(&self) -> bool { cfg!(windows) && self.ui().get_up_state() == READY && !self.ui().get_audio() }
+    pub fn up_ended(&self) -> bool { let w = self.up_waits(); if w { self.swap(true) } w }
     /// Laisse la place à la nouvelle version : tout de suite, ou quand RLC se fermera.
     fn swap(&self, now: bool) {
         let (Some(p), Some(f)) = (self.news.file.borrow().clone(), self.news.found.borrow().clone()) else { return };
@@ -247,7 +271,7 @@ impl App {
         *LAST.lock().unwrap() = if cfg!(windows) || now { Some((p, if cfg!(windows) { f.sum } else { String::new() }, now)) } else { None };
         self.up_state(NONE);
         self.news.due.set(false);
-        if now { self.quit() } else if cfg!(windows) { self.toast(self.l("RLC se mettra à jour à sa fermeture", "RLC will update when it closes")) }
+        if now { self.quit() }
     }
     fn later(self: &Rc<Self>) {
         if let Some(f) = &*self.news.found.borrow() { self.set.set("laterFor", f.v.clone()); self.set.set("laterAt", crate::library::now() as f64) }
@@ -257,7 +281,7 @@ impl App {
     pub fn bind_update(self: &Rc<Self>, ui: &crate::Main) {
         let a = self.clone();
         ui.on_up_act(move |k| match k.as_str() {
-            "go" => a.load_up(), "later" => a.later(), "page" => a.page(), "restart" => a.swap(true), "atclose" => a.swap(false),
+            "go" => a.load_up(), "later" => a.later(), "retry" => a.look(true), "restart" => a.swap(true),
             "cancel" => { a.news.stop.store(true, SeqCst); a.up_state(NONE) }
             _ => a.up_state(NONE),
         });

@@ -12,7 +12,8 @@ use zbus::zvariant::{ObjectPath, OwnedValue, StructureBuilder, Value};
 thread_local! { static LINE: RefCell<Option<zbus::blocking::Connection>> = const { RefCell::new(None) }; }
 /// Change à chaque passage : une réponse en retard ne rallume pas une icône éteinte.
 static TURN: AtomicU32 = AtomicU32::new(0);
-fn act(k: &'static str) { let _ = slint::invoke_from_event_loop(move || { let a = crate::HERE.with(|h| h.borrow().clone()); if let Some(a) = a { a.tray_act(k) } }); }
+pub fn later(f: impl FnOnce(&std::rc::Rc<crate::App>) + Send + 'static) { let _ = slint::invoke_from_event_loop(|| { let a = crate::HERE.with(|h| h.borrow().clone()); if let Some(a) = a { f(&a) } }); }
+fn act(k: &'static str) { later(move |a| a.tray_act(k)) }
 
 struct Item;
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
