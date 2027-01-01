@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RLC, a media player for Windows and Linux</title>
-<meta name="description" content="RLC plays your videos and your music on Windows and Linux. Free and open source, with a design based on VLC Redesign by Juxtopposed.">
-<meta property="og:title" content="RLC, a media player for Windows and Linux">
+<title>RLC, a media player for Windows, Linux and Android</title>
+<meta name="description" content="RLC plays your videos and your music on Windows, Linux, Android phones and Android TV. Free and open source, with a design based on VLC Redesign by Juxtopposed.">
+<meta property="og:title" content="RLC, a media player for Windows, Linux and Android">
 <meta property="og:description" content="Free and open source. Design based on VLC Redesign by Juxtopposed.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://dimitrimabom.github.io/RLC/img/app-en.webp">
@@ -132,7 +132,7 @@ section{padding-top:var(--gap)}
 .split li,.plain li{margin-bottom:8px}
 .fine{margin-top:44px;font-size:16px}
 
-.dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bar);border:1px solid #3a3a3a;margin-top:36px}
+.dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--bar);border:1px solid #3a3a3a;margin-top:36px}
 .dl>div{padding:clamp(22px,3vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:16px}
 .dl>div+div{border-left:1px solid #3a3a3a}
 .dl h3{font-size:30px}
@@ -175,11 +175,11 @@ footer p{max-width:90ch}
   <div class="intro">
     <h1><span lang="en">RLC plays your videos and your music.</span><span lang="fr">RLC lit vos vidéos et votre musique.</span></h1>
     <div>
-      <p lang="en">A free, open source player for Windows and Linux. Its design is based on <a href="#design">VLC Redesign by Juxtopposed</a>.</p>
-      <p lang="fr">Un lecteur libre et gratuit pour Windows et Linux. Son design part de <a href="#design">VLC Redesign, de Juxtopposed</a>.</p>
+      <p lang="en">A free, open source player for Windows, Linux, Android phones and Android TV. Its design is based on <a href="#design">VLC Redesign by Juxtopposed</a>.</p>
+      <p lang="fr">Un lecteur libre et gratuit pour Windows, Linux, les téléphones Android et Android TV. Son design part de <a href="#design">VLC Redesign, de Juxtopposed</a>.</p>
       <div class="acts">
         <a class="get" id="main" href="#download"><span lang="en">Download RLC</span><span lang="fr">Télécharger RLC</span></a>
-        <span>Version 0.6.0</span>
+        <span>Version 0.7.0</span>
       </div>
     </div>
   </div>
@@ -287,25 +287,32 @@ footer p{max-width:90ch}
 </section>
 
 <section class="wrap" id="download">
-  <h2><span lang="en">Download RLC 0.6.0</span><span lang="fr">Télécharger RLC 0.6.0</span></h2>
+  <h2><span lang="en">Download RLC 0.7.0</span><span lang="fr">Télécharger RLC 0.7.0</span></h2>
   <div class="dl">
     <div>
       <h3>Windows</h3>
-      <p lang="en">Windows 10 and 11, 64-bit. 25 MB.</p><p lang="fr">Windows 10 et 11, 64 bits. 25 Mo.</p>
-      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.6.0/RLC-Setup-0.6.0.exe"><span lang="en">Download for Windows</span><span lang="fr">Télécharger pour Windows</span></a>
+      <p lang="en">Windows 10 and 11, 64-bit. 26 MB.</p><p lang="fr">Windows 10 et 11, 64 bits. 26 Mo.</p>
+      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.7.0/RLC-Setup-0.7.0.exe"><span lang="en">Download for Windows</span><span lang="fr">Télécharger pour Windows</span></a>
       <ul class="plain" lang="en"><li>Nothing else to install, no administrator rights.</li><li>The installer is not signed yet. If Windows shows a warning, choose “More info”, then “Run anyway”.</li></ul>
       <ul class="plain" lang="fr"><li>Rien d'autre à installer, pas besoin des droits d'administrateur.</li><li>L'installateur n'est pas encore signé. Si Windows affiche un avertissement, choisissez « Informations complémentaires », puis « Exécuter quand même ».</li></ul>
     </div>
     <div>
       <h3>Linux</h3>
-      <p lang="en">Ubuntu 22.04, Mint 21, Debian 12 or later, 64-bit Intel or AMD. 59 MB.</p><p lang="fr">Ubuntu 22.04, Mint 21, Debian 12 ou plus récent, 64 bits Intel ou AMD. 59 Mo.</p>
-      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.6.0/rlc_0.6.0_amd64.deb"><span lang="en">Download for Linux</span><span lang="fr">Télécharger pour Linux</span></a>
-      <ul class="plain" lang="en"><li>Open the .deb file and choose Install. RLC is then in your applications menu.</li><li>First Linux version, tested on Ubuntu 22.04 only: <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">tell me how it goes</a>.</li></ul>
-      <ul class="plain" lang="fr"><li>Ouvrez le fichier .deb et choisissez Installer. RLC est ensuite dans votre menu d'applications.</li><li>Première version Linux, essayée sur Ubuntu 22.04 seulement : <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">dites-moi ce que ça donne</a>.</li></ul>
+      <p lang="en">Ubuntu 22.04, Mint 21, Debian 12 or later, 64-bit Intel or AMD. 60 MB.</p><p lang="fr">Ubuntu 22.04, Mint 21, Debian 12 ou plus récent, 64 bits Intel ou AMD. 60 Mo.</p>
+      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.7.0/rlc_0.7.0_amd64.deb"><span lang="en">Download for Linux</span><span lang="fr">Télécharger pour Linux</span></a>
+      <ul class="plain" lang="en"><li>Open the .deb file and choose Install. RLC is then in your applications menu.</li><li>Tested on Ubuntu 22.04 only: <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">tell me how it goes</a>.</li></ul>
+      <ul class="plain" lang="fr"><li>Ouvrez le fichier .deb et choisissez Installer. RLC est ensuite dans votre menu d'applications.</li><li>Essayée sur Ubuntu 22.04 seulement : <a href="https://github.com/dimitrimabom/RLC/issues/new/choose" target="_blank" rel="noopener">dites-moi ce que ça donne</a>.</li></ul>
+    </div>
+    <div>
+      <h3>Android</h3>
+      <p lang="en">Phones and Android TV, Android 7 or later. 44 MB. In French only for now.</p><p lang="fr">Téléphones et Android TV, Android 7 ou plus récent. 44 Mo.</p>
+      <a class="get" href="https://github.com/dimitrimabom/RLC/releases/download/v0.7.0/RLC-0.7.0.apk"><span lang="en">Download for Android</span><span lang="fr">Télécharger pour Android</span></a>
+      <ul class="plain" lang="en"><li>Open the file and allow the installation when Android asks.</li><li>On the same Wi-Fi, send a video or a song from your phone or PC to your TV.</li></ul>
+      <ul class="plain" lang="fr"><li>Ouvrez le fichier et autorisez l'installation quand Android le demande.</li><li>Sur le même Wi-Fi, envoyez une vidéo ou une musique du téléphone ou du PC vers la télé.</li></ul>
     </div>
   </div>
-  <p style="margin-top:22px" lang="en">Not there yet: macOS, online subtitle search, recording, discs and a light theme. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Release notes and checksums</a></p>
-  <p style="margin-top:22px" lang="fr">Pas encore là : macOS, recherche de sous-titres en ligne, enregistrement, disques et thème clair. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Notes de version et empreintes</a></p>
+  <p style="margin-top:22px" lang="en">Not there yet: macOS, online subtitle search, recording and discs. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Release notes and checksums</a></p>
+  <p style="margin-top:22px" lang="fr">Pas encore là : macOS, recherche de sous-titres en ligne, enregistrement et disques. <a href="https://github.com/dimitrimabom/RLC/releases/latest" target="_blank" rel="noopener">Notes de version et empreintes</a></p>
 </section>
 </main>
 
@@ -337,7 +344,7 @@ $('sw').onclick=e=>{const c=e.target.dataset?.c;if(c){tint(c);keep('tint',c)}};
 // langue
 function lang(l){
   root.lang=l;$('lib').src=`img/library-${l}.webp`;
-  document.title=l==='fr'?'RLC, un lecteur pour Windows et Linux':'RLC, a media player for Windows and Linux';
+  document.title=l==='fr'?'RLC, un lecteur pour Windows, Linux et Android':'RLC, a media player for Windows, Linux and Android';
   for(const b of document.querySelectorAll('[data-en]')){b.setAttribute('aria-label',b.dataset[l]);if(b.id!=='seek')b.title=b.dataset[l]}
 }
 $('lang').onclick=()=>{const l=root.lang==='fr'?'en':'fr';lang(l);keep('lang',l)};
@@ -418,7 +425,7 @@ $('mini').addEventListener('click',e=>{if(e.target===v){small=false;if(away)$('t
 
 // le bouton du haut donne directement le bon fichier
 const ua=navigator.userAgent,files=document.querySelectorAll('.dl .get');
-if(/Windows/.test(ua))$('main').href=files[0].href;else if(/Linux/.test(ua)&&!/Android/.test(ua))$('main').href=files[1].href;
+if(/Windows/.test(ua))$('main').href=files[0].href;else if(/Linux/.test(ua)&&!/Android/.test(ua))$('main').href=files[1].href;else if(/Android/.test(ua))$('main').href=files[2].href;
 
 lang(keep('lang')||(/^fr/i.test(navigator.language)?'fr':'en'));tint(keep('tint')||TINTS[0][0]);mark();icon();draw();
 }
